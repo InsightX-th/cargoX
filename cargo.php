@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name: Cargo
+ * Plugin Name: CargoX
  * Plugin URI:  https://insightx.in.th/
- * Version:     1.1.12
+ * Version:     1.1.13
  * Requires at least: 7.0
  * Requires PHP: 7.4
  * Author:      InsightX
@@ -14,7 +14,7 @@
  * Update URI:  https://github.com/InsightX-th/cargo
  *
  * Copyright (C) 2026 InsightX. Original work — not derived from any third-party plugin.
- * Cargo (formerly InsightX AllHub / InsightX Offload) is a fork of InsightX Storage (same DB identifiers: options,
+ * CargoX (formerly Cargo / InsightX AllHub / InsightX Offload) is a fork of InsightX Storage (same DB identifiers: options,
  * postmeta, ledger table, cron hooks, AJAX actions), so it can be swapped in
  * for the original plugin without re-offloading anything. Deactivate the
  * original before activating this one — running both would double-hook the
@@ -29,10 +29,10 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 /*
  * Renamed InsightX Offload (folder insightx-offload) → InsightX AllHub
- * (insightx-allhub) → Cargo (cargo). All three carry the same ISXM_* classes,
+ * (insightx-allhub) → Cargo (cargo) → CargoX. They carry the same ISXM_* classes,
  * so they must never load together. While an old copy is still active (or has
  * already loaded, as on the request that activates this one) stand aside, and
- * on activation deactivate the old copies — the next request runs Cargo on the
+ * on activation deactivate the old copies — the next request runs CargoX on the
  * same data.
  */
 if ( ! function_exists( 'isxm_old_plugins_active' ) ) {
@@ -53,8 +53,8 @@ if ( defined( 'ISXM_PLUGIN_DIR' ) || isxm_old_plugins_active() ) {
         deactivate_plugins( isxm_old_plugins(), true, $network_wide );
     } );
     $isxm_notice = function () {
-        echo '<div class="notice notice-warning"><p><strong>Cargo:</strong> '
-            . esc_html__( 'InsightX AllHub (formerly InsightX Offload) is now Cargo. Deactivate and delete the old plugin — Cargo starts on the next page load with all your settings, offloaded files and backups.', 'cargo' )
+        echo '<div class="notice notice-warning"><p><strong>CargoX:</strong> '
+            . esc_html__( 'InsightX AllHub (formerly InsightX Offload) is now CargoX. Deactivate and delete the old plugin — CargoX starts on the next page load with all your settings, offloaded files and backups.', 'cargo' )
             . '</p></div>';
     };
     add_action( 'admin_notices', $isxm_notice );
@@ -64,7 +64,7 @@ if ( defined( 'ISXM_PLUGIN_DIR' ) || isxm_old_plugins_active() ) {
 
 define( 'ISXM_PLUGIN_DIR', trailingslashit( plugin_dir_path( __FILE__ ) ) );
 define( 'ISXM_PLUGIN_URL', trailingslashit( plugin_dir_url( __FILE__ ) ) );
-define( 'ISXM_PLUGIN_VERSION', '1.1.12' );
+define( 'ISXM_PLUGIN_VERSION', '1.1.13' );
 
 /*
  * GitHub update checker.
@@ -139,7 +139,7 @@ if ( require ISXM_PLUGIN_DIR . 'modules/backup/load.php' ) {
 }
 
 /**
- * Custom error logger for Cargo (forked from InsightX Storage's
+ * Custom error logger for CargoX (forked from InsightX Storage's
  * logger — same option sink `isxs_log`, so historical entries carry over).
  *
  * Two sinks: WP_DEBUG's error_log (dev) and a persistent option-based log
@@ -154,9 +154,9 @@ if ( ! function_exists( 'isxm_log_error' ) ) {
     function isxm_log_error( $message ) {
         if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
             if ( is_array( $message ) || is_object( $message ) ) {
-                error_log( '[Cargo Debug] ' . print_r( $message, true ) );
+                error_log( '[CargoX Debug] ' . print_r( $message, true ) );
             } else {
-                error_log( '[Cargo Debug] ' . $message );
+                error_log( '[CargoX Debug] ' . $message );
             }
         }
 
@@ -203,9 +203,9 @@ add_action( 'plugins_loaded', function () {
     // deactivate instead.
     if ( defined( 'ISXS_PLUGIN_VERSION' ) || class_exists( 'ISXS_Offload' ) || class_exists( 'ISXS_Tools' ) ) {
         add_action( 'admin_notices', function () {
-            echo '<div class="notice notice-error"><p><strong>Cargo:</strong> '
+            echo '<div class="notice notice-error"><p><strong>CargoX:</strong> '
                 . wp_kses(
-                    __( 'InsightX Storage is still active — both plugins share the same data (options / postmeta / ledger table) and must never run together. Please <strong>deactivate InsightX Storage</strong> first, then re-activate Cargo. All existing data is picked up immediately, nothing needs to be offloaded again.', 'cargo' ),
+                    __( 'InsightX Storage is still active — both plugins share the same data (options / postmeta / ledger table) and must never run together. Please <strong>deactivate InsightX Storage</strong> first, then re-activate CargoX. All existing data is picked up immediately, nothing needs to be offloaded again.', 'cargo' ),
                     [ 'strong' => [] ]
                 )
                 . '</p></div>';
@@ -293,6 +293,8 @@ function isxm_plugin_uninstall() {
     delete_option( 'isxs_fm_access' );
     delete_option( 'isxs_pdf_compressed' );
     delete_option( 'isxs_pdf_saved' );
+    delete_option( 'isxs_pdf_auto_failed' );
+    wp_clear_scheduled_hook( 'isxs_pdf_folder_watch' );
     delete_transient( 'isxs_server_folder_stats' );
     delete_option( 'isxs_items_db_version' );
     delete_option( 'isxs_items_backfilled' );

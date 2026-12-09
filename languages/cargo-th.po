@@ -1,8 +1,11 @@
-# Thai translation for Cargo.
-# This file is distributed under the same license as the Cargo plugin.
+# Thai translation for CargoX.
+# This file is distributed under the same license as the CargoX plugin.
 msgid ""
 msgstr ""
-"Project-Id-Version: Cargo\n"
+"Project-Id-Version: CargoX 1.1.13\n"
+"PO-Revision-Date: 2026-12-09 00:00+0700\n"
+"Last-Translator: InsightX\n"
+"Language-Team: Thai\n"
 "Language: th\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -15,11 +18,11 @@ msgid "Offload WordPress media and server folders to S3-compatible storage, with
 msgstr "จัดเก็บสื่อ WordPress และโฟลเดอร์บนเซิร์ฟเวอร์บน S3-compatible storage พร้อมเสิร์ฟผ่าน CDN ย้ายผู้ให้บริการ จัดการไฟล์ ย่อ PDF อัตโนมัติ และงานเบื้องหลัง — โดย InsightX"
 
 #: cargo.php:154
-msgid "InsightX Storage is still active — both plugins share the same data (options / postmeta / ledger table) and must never run together. Please <strong>deactivate InsightX Storage</strong> first, then re-activate Cargo. All existing data is picked up immediately, nothing needs to be offloaded again."
-msgstr "ตรวจพบว่า InsightX Storage ยังเปิดอยู่ — ทั้งสองปลั๊กอินใช้ข้อมูลชุดเดียวกัน (options / postmeta / ตาราง ledger) ห้ามรันพร้อมกัน กรุณา <strong>ปิด (Deactivate) InsightX Storage</strong> ก่อน แล้วเปิด Cargo ใหม่ ข้อมูลทั้งหมดจะอ่านต่อได้ทันที ไม่ต้อง offload ใหม่"
+msgid "InsightX Storage is still active — both plugins share the same data (options / postmeta / ledger table) and must never run together. Please <strong>deactivate InsightX Storage</strong> first, then re-activate CargoX. All existing data is picked up immediately, nothing needs to be offloaded again."
+msgstr "ตรวจพบว่า InsightX Storage ยังเปิดอยู่ — ทั้งสองปลั๊กอินใช้ข้อมูลชุดเดียวกัน (options / postmeta / ตาราง ledger) ห้ามรันพร้อมกัน กรุณา <strong>ปิด (Deactivate) InsightX Storage</strong> ก่อน แล้วเปิด CargoX ใหม่ ข้อมูลทั้งหมดจะอ่านต่อได้ทันที ไม่ต้อง offload ใหม่"
 
 #: includes/class-isxm-admin.php:26 includes/class-isxm-admin.php:27 includes/class-isxm-admin.php:193
-msgid "Cargo"
+msgid "CargoX"
 msgstr ""
 
 #: includes/class-isxm-admin.php:73
@@ -2140,6 +2143,10 @@ msgstr "Ghostscript ประมวลผล PDF นี้ไม่ได้"
 msgid "Could not replace the file — check folder permissions"
 msgstr "แทนที่ไฟล์ไม่ได้ ตรวจสิทธิ์ของโฟลเดอร์"
 
+#: includes/class-isxm-pdf.php
+msgid "Could not create a temporary file — check folder permissions"
+msgstr "สร้างไฟล์ชั่วคราวไม่ได้ ตรวจสิทธิ์ของโฟลเดอร์"
+
 #: includes/class-isxm-admin.php
 msgid "Choose at least one folder first"
 msgstr "เลือกอย่างน้อย 1 โฟลเดอร์ก่อน"
@@ -2205,8 +2212,8 @@ msgid "Saved so far: %s"
 msgstr "ประหยัดไปแล้ว: %s"
 
 #: includes/class-isxm-admin.php
-msgid "Shrink the PDFs in the chosen folders with Ghostscript and put them back under the same name. Files already on the bucket go up again over the same key. Files that would shrink by less than 10% are left as they are. Runs on the server, so you can close this tab"
-msgstr "ลดขนาด PDF ในโฟลเดอร์ที่เลือกด้วย Ghostscript โดยใช้ชื่อเดิม และอัปโหลดทับไฟล์เดิมบน Bucket หากมีอยู่แล้ว เปลี่ยนไฟล์เฉพาะเมื่อขนาดลดลงอย่างน้อย 10% หากระบบแจ้งให้เปิดหน้านี้ไว้ ให้รอจนเสร็จ"
+msgid "Shrink PDFs in the selected folders with Ghostscript, without a Storage connection. Files that would shrink by less than 10% stay unchanged. Storage uploads follow the Offload settings separately."
+msgstr "ลดขนาด PDF ในโฟลเดอร์ที่เลือกด้วย Ghostscript โดยไม่ต้องเชื่อมต่อ Storage ไฟล์ที่ลดขนาดได้น้อยกว่า 10% จะคงเดิม ส่วนการอัปโหลดขึ้น Storage ทำงานแยกตามการตั้งค่า Offload"
 
 #: includes/class-isxm-admin.php
 msgid "Not a PDF file."
@@ -2233,8 +2240,12 @@ msgid "Shrink automatically"
 msgstr "ลดขนาด PDF อัตโนมัติ"
 
 #: includes/class-isxm-tools.php
-msgid "PDFs uploaded, created or copied into the folders above through File Manager are shrunk before they go to storage. Needs Ghostscript"
-msgstr "ลดขนาด PDF ที่อัปโหลด สร้าง หรือคัดลอกเข้าโฟลเดอร์ที่เลือกผ่านหน้าจัดการไฟล์ ก่อนส่งขึ้น Storage ต้องติดตั้ง Ghostscript"
+msgid "New PDFs in the selected folders are shrunk automatically, including files copied there outside WordPress. Checked every five minutes when WP-Cron runs. Needs Ghostscript"
+msgstr "ลดขนาด PDF ใหม่ในโฟลเดอร์ที่เลือกอัตโนมัติ รวมไฟล์ที่คัดลอกเข้ามาจากนอก WordPress ระบบตรวจทุก 5 นาทีเมื่อ WP-Cron ทำงาน และต้องติดตั้ง Ghostscript"
+
+#: includes/class-isxm-tools.php
+msgid "Every five minutes"
+msgstr "ทุก 5 นาที"
 
 #: includes/class-isxm-tools.php
 msgid "not shrunk: %s"
@@ -2286,8 +2297,8 @@ msgid "Renaming"
 msgstr "กำลังเปลี่ยนชื่อ"
 
 #: modules/backup/load.php
-msgid "Backup is now part of Cargo (menu Cargo → Backup). Deactivate and delete the separate InsightX Backup plugin — your backups, schedule and settings carry over."
-msgstr "ระบบสำรองข้อมูลรวมอยู่ใน Cargo แล้ว (เมนู Cargo → สำรองข้อมูล) ปิดและลบปลั๊กอิน InsightX Backup ตัวเดิมได้เลย ไฟล์สำรอง ตารางเวลา และการตั้งค่าเดิมใช้ต่อได้ทั้งหมด"
+msgid "Backup is now part of CargoX (menu CargoX → Backup). Deactivate and delete the separate InsightX Backup plugin — your backups, schedule and settings carry over."
+msgstr "ระบบสำรองข้อมูลรวมอยู่ใน CargoX แล้ว (เมนู CargoX → สำรองข้อมูล) ปิดและลบปลั๊กอิน InsightX Backup ตัวเดิมได้เลย ไฟล์สำรอง ตารางเวลา และการตั้งค่าเดิมใช้ต่อได้ทั้งหมด"
 
 
 #: includes/class-isxm-admin.php
@@ -2377,8 +2388,8 @@ msgstr "ตัวอย่าง URL ของไฟล์"
 msgid "User Guide"
 msgstr "คู่มือการใช้งาน"
 
-msgid "InsightX AllHub (formerly InsightX Offload) is now Cargo. Deactivate and delete the old plugin — Cargo starts on the next page load with all your settings, offloaded files and backups."
-msgstr "InsightX AllHub (เดิมชื่อ InsightX Offload) เปลี่ยนชื่อเป็น Cargo แล้ว ปิดและลบปลั๊กอินตัวเดิมได้เลย Cargo จะเริ่มทำงานตอนโหลดหน้าถัดไป พร้อมการตั้งค่า ไฟล์ที่ offload แล้ว และข้อมูลสำรองเดิมทั้งหมด"
+msgid "InsightX AllHub (formerly InsightX Offload) is now CargoX. Deactivate and delete the old plugin — CargoX starts on the next page load with all your settings, offloaded files and backups."
+msgstr "InsightX AllHub (เดิมชื่อ InsightX Offload) เปลี่ยนชื่อเป็น CargoX แล้ว ปิดและลบปลั๊กอินตัวเดิมได้เลย CargoX จะเริ่มทำงานตอนโหลดหน้าถัดไป พร้อมการตั้งค่า ไฟล์ที่ offload แล้ว และข้อมูลสำรองเดิมทั้งหมด"
 
 #: includes/class-isxm-tools.php
 msgid "Only a network administrator can choose server folders on a multisite network"

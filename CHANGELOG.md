@@ -1,3 +1,11 @@
+**[1.1.13] - 2026-12-09**
+
+- เปลี่ยนชื่อแสดงผลปลั๊กอินและเมนูเป็น **CargoX** โดยคง text domain และชื่อโฟลเดอร์ใน release ZIP เดิมเพื่อให้อัปเดตจาก Cargo ได้
+- ย่อ PDF บนเครื่องที่รัน WordPress โดยไม่ต้องตั้งค่า Storage เลือก `wp-content/uploads/` หรือโฟลเดอร์ย่อยได้
+- เมื่อเปิดย่อ PDF อัตโนมัติ ระบบตรวจไฟล์ใหม่ในโฟลเดอร์ที่เลือกทุก 5 นาทีผ่าน WP-Cron รวมไฟล์ที่คัดลอกเข้ามานอก WordPress
+- ใช้ชื่อไฟล์ชั่วคราวไม่ซ้ำกัน กันงานย่อจากหลายคำขอเขียนทับไฟล์กัน
+- ไฟล์ PDF ที่ย่อไม่สำเร็จจะไม่ถูกลองซ้ำทุก 5 นาทีจนกว่าไฟล์หรือค่า dpi จะเปลี่ยน ปุ่มย่อด้วยมือยังลองใหม่ได้
+
 **[1.1.12] - 2026-12-04**
 
 - **แก้หน้า Elementor ไม่มีสไตล์หลัง import:** ตอนจบ import ลบ `uploads/elementor/css` ทิ้ง (ให้สร้างใหม่กับโดเมนปลายทาง) แต่ไม่ล้างสถานะใน DB · Elementor ยังเห็น `_elementor_css` เป็น `file` จึงโหลดไฟล์ที่ถูกลบ (404) แทนการสร้างใหม่ · ตอนนี้ล้าง `_elementor_css` / `_elementor_element_cache` / `_elementor_page_assets` และ option `_elementor_assets_data` / `elementor-custom-breakpoints-files` ด้วย (ชุดเดียวกับ Regenerate Files & Data ของ Elementor) · เว็บที่ import ไปก่อนหน้านี้: กด Elementor → Tools → **Regenerate Files & Data** ครั้งเดียว

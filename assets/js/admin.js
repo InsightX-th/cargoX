@@ -1743,7 +1743,7 @@
   // server decides on save which picked folder is the Media Library) and
   // "Upload server folders".
   // single: one folder at most (picking another replaces it).
-  const folderPicker = ($field, $input, action, mediaBadge, single) => {
+  const folderPicker = ($field, $input, action, mediaBadge, single, allowUploads) => {
     const $chips = $field.find(".isxs-folder-chips");
     const $type = $field.find(".isxs-folder-type");
     const $browse = $field.find(".isxs-folder-browse");
@@ -1787,7 +1787,7 @@
     // One level of the tree under $parent (the root <ul> or a node's <ul>).
     const loadLevel = (prefix, $list) => {
       $status.text(cfg.i18n.folderLoading);
-      return $.post(cfg.ajaxUrl, { action: action, nonce: cfg.nonce, prefix: prefix })
+      return $.post(cfg.ajaxUrl, { action: action, nonce: cfg.nonce, prefix: prefix, pdf: allowUploads ? 1 : 0 })
         .done((res) => {
           if (!res || !res.success) {
             $status.text((res && res.data && res.data.message) || cfg.i18n.error);
@@ -1859,11 +1859,11 @@
   [
     ["#isxs-source-folders", "isxs_source_folders", () => cfg.sourceMedia],
     ["#isxs-offload-folders", "isxs_server_folders", () => cfg.uploadsPath],
-    ["#isxs-pdf-folders", "isxs_server_folders", null],
+    ["#isxs-pdf-folders", "isxs_server_folders", null, false, true],
     ["#isxs-pdf-backup", "isxs_server_folders", null, true],
-  ].forEach(([input, action, badge, single]) => {
+  ].forEach(([input, action, badge, single, allowUploads]) => {
     const $field = $(input).closest(".isxs-folder-field");
-    if ($field.length) folderPicker($field, $(input), action, badge, single);
+    if ($field.length) folderPicker($field, $(input), action, badge, single, allowUploads);
   });
 
   // Shrink PDFs cannot start without Ghostscript on the server.

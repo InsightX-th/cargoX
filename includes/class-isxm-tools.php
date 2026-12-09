@@ -79,6 +79,8 @@ class ISXM_Tools {
         add_action( 'wp_ajax_isxs_sync_orphan_cleanup', [ $this, 'ajax_sync_orphan_cleanup' ] );
         add_action( 'wp_ajax_isxs_diagnostic', [ $this, 'ajax_diagnostic' ] );
         add_action( self::WATCH_HOOK, [ __CLASS__, 'watch_server_folders' ] );
+        add_action( self::PDF_WATCH_HOOK, [ __CLASS__, 'watch_pdf_folders' ] );
+        add_filter( 'cron_schedules', [ __CLASS__, 'pdf_cron_schedule' ] );
         // Shrink first (priority 5), so the file that goes up is the small one.
         add_filter( 'isxfm_file_written', [ __CLASS__, 'auto_compress_pdf' ], 5, 2 );
         add_filter( 'isxfm_file_written', [ __CLASS__, 'offload_server_file' ], 10, 2 );
@@ -86,6 +88,7 @@ class ISXM_Tools {
         // Sites that already had folders and auto-offload on before this
         // version get their schedule without having to save again.
         add_action( 'admin_init', [ __CLASS__, 'sync_watch_schedule' ] );
+        add_action( 'admin_init', [ __CLASS__, 'sync_pdf_watch_schedule' ] );
     }
 
     /**
@@ -254,7 +257,7 @@ class ISXM_Tools {
         $settings['pdf_folders'] = $current['pdf_folders'];
         $settings['pdf_backup']  = $current['pdf_backup'];
         if ( isset( $_POST['pdf_folders'] ) && $can_folders ) {
-            $pdf = self::sanitize_server_folders( wp_unslash( (string) $_POST['pdf_folders'] ) );
+            $pdf = self::sanitize_server_folders( wp_unslash( (string) $_POST['pdf_folders'] ), true );
             $settings['pdf_folders'] = $pdf['value'];
             if ( $pdf['rejected'] ) {
                 $folders_warning = trim( $folders_warning . ' ' . sprintf( __( 'These folders cannot be used and were removed: %s', 'cargo' ), implode( ', ', $pdf['rejected'] ) ) );
@@ -287,6 +290,7 @@ class ISXM_Tools {
 
         ISXM_Settings::save( $settings );
         self::sync_watch_schedule();
+        self::sync_pdf_watch_schedule();
 
         wp_send_json_success( [
             'message'              => $folders_warning !== '' ? $folders_warning : ( $folders_notice !== '' ? $folders_notice : __( 'Settings saved', 'cargo' ) ),
@@ -443,11 +447,11 @@ class ISXM_Tools {
      * @param string $folder Sanitized "folder/" path.
      * @return string Absolute path with trailing slash, or '' when not allowed.
      */
-    public static function server_folder_path( $folder ) {
+    public static function server_folder_path( $folder, $allow_uploads = false ) {
         if ( $folder === '' || preg_match( '#(^|/)\.#', $folder ) ) return '';
         // The uploads tree is the Media Library's (Offload's uploads chip),
         // never uploaded again as raw files.
-        if ( strpos( $folder, ISXM_Settings::uploads_relative() ) === 0 ) return '';
+        if ( ! $allow_uploads && strpos( $folder, ISXM_Settings::uploads_relative() ) === 0 ) return '';
         foreach ( self::BLOCKED_SERVER_FOLDERS as $blocked ) {
             if ( strpos( $folder, $blocked ) === 0 ) return '';
         }
@@ -481,12 +485,12 @@ class ISXM_Tools {
     /**
      * @return array{value:string,rejected:string[]} Comma-joined allowed folders, and the ones dropped.
      */
-    public static function sanitize_server_folders( $value ) {
+    public static function sanitize_server_folders( $value, $allow_uploads = false ) {
         $ok = []; $rejected = [];
         foreach ( preg_split( '/[,\r\n]+/', (string) $value ) as $part ) {
             if ( trim( $part ) === '' ) continue;
             $folder = self::sanitize_prefix( $part );
-            if ( $folder !== '' && self::server_folder_path( $folder ) !== '' ) {
+            if ( $folder !== '' && self::server_folder_path( $folder, $allow_uploads ) !== '' ) {
                 $ok[ $folder ] = true;
             } else {
                 $rejected[] = trim( $part );
@@ -502,18 +506,18 @@ class ISXM_Tools {
      *
      * @return string[]
      */
-    public static function server_folder_files( $folder ) {
-        $base = self::server_folder_path( $folder );
+    public static function server_folder_files( $folder, $allow_uploads = false ) {
+        $base = self::server_folder_path( $folder, $allow_uploads );
         if ( $base === '' ) return [];
         $root  = trailingslashit( realpath( ABSPATH ) );
         $files = [];
         $iter  = new RecursiveIteratorIterator( new RecursiveCallbackFilterIterator(
             new RecursiveDirectoryIterator( $base, FilesystemIterator::SKIP_DOTS ),
-            function ( $item ) use ( $root ) {
+            function ( $item ) use ( $root, $allow_uploads ) {
                 if ( strpos( $item->getFilename(), '.' ) === 0 ) return false;
                 // Picking "wp-content/" must not walk into plugins/ or themes/,
                 // nor into uploads (the Media Library goes up as attachments).
-                return ! $item->isDir() || ! self::server_path_blocked( substr( $item->getPathname(), strlen( $root ) ) . '/' );
+                return ! $item->isDir() || ! self::server_path_blocked( substr( $item->getPathname(), strlen( $root ) ) . '/', $allow_uploads );
             }
         ) );
         foreach ( $iter as $item ) {
@@ -531,6 +535,42 @@ class ISXM_Tools {
     const PDF_DONE  = 'isxs_pdf_compressed';
     /** Bytes saved so far, shown on the card. */
     const PDF_SAVED = 'isxs_pdf_saved';
+    const PDF_FAILED = 'isxs_pdf_auto_failed';
+    const PDF_WATCH_HOOK = 'isxs_pdf_folder_watch';
+    const PDF_WATCH_INTERVAL = 300;
+
+    /** Check selected folders for new PDFs every five minutes. */
+    public static function pdf_cron_schedule( $schedules ) {
+        $schedules['isxs_pdf_five_minutes'] = [ 'interval' => self::PDF_WATCH_INTERVAL, 'display' => __( 'Every five minutes', 'cargo' ) ];
+        return $schedules;
+    }
+
+    public static function sync_pdf_watch_schedule() {
+        $wanted = ISXM_Settings::get( 'pdf_auto' ) && ISXM_Settings::pdf_folders();
+        $scheduled = wp_next_scheduled( self::PDF_WATCH_HOOK );
+        if ( $wanted && ! $scheduled ) {
+            wp_schedule_event( time() + self::PDF_WATCH_INTERVAL, 'isxs_pdf_five_minutes', self::PDF_WATCH_HOOK );
+        } elseif ( ! $wanted && $scheduled ) {
+            wp_clear_scheduled_hook( self::PDF_WATCH_HOOK );
+        }
+    }
+
+    /** Start the same background job used by the button when a PDF appears on disk. */
+    public static function watch_pdf_folders() {
+        if ( ! ISXM_Settings::get( 'pdf_auto' ) || ! ISXM_Settings::pdf_folders() ) return false;
+        if ( ISXM_Pdf::ghostscript() === '' && ! apply_filters( 'isxs_pdf_runner', null ) ) return false;
+        if ( ISXM_Job::running() ) return false;
+        $failed = get_option( self::PDF_FAILED, [] );
+        $failed = is_array( $failed ) ? $failed : [];
+        $dpi = (int) ISXM_Settings::get( 'pdf_dpi' );
+        $pending = array_filter( self::pdf_pending_files(), function ( $file ) use ( $failed, $dpi ) {
+            $mark = $failed[ $file ] ?? null;
+            return ! is_array( $mark ) || (int) ( $mark[0] ?? -1 ) !== (int) @filemtime( ABSPATH . $file ) || (int) ( $mark[1] ?? -1 ) !== $dpi;
+        } );
+        if ( ! $pending ) return false;
+        $result = ISXM_Background::start_job( 'compress_pdf' );
+        return ! isset( $result['error'] );
+    }
 
     /**
      * The originals folder: one folder, not inside a folder being shrunk
@@ -568,7 +608,7 @@ class ISXM_Tools {
         $backup = (string) ISXM_Settings::get( 'pdf_backup' );
         $out    = [];
         foreach ( ISXM_Settings::pdf_folders() as $folder ) {
-            foreach ( self::server_folder_files( $folder ) as $file ) {
+            foreach ( self::server_folder_files( $folder, true ) as $file ) {
                 if ( strtolower( substr( $file, -4 ) ) !== '.pdf' ) continue;
                 if ( $backup !== '' && strpos( $file, $backup ) === 0 ) continue;
                 $mark = $done[ $file ] ?? null;
@@ -582,33 +622,17 @@ class ISXM_Tools {
     }
 
     /**
-     * Shrinks one PDF: original copied to the originals folder first (when
-     * set), then replaced in place; a file already on the bucket goes up
-     * again over the same key.
+     * Shrinks one PDF on this server. Storage sync remains a separate job.
      *
      * @return array|WP_Error {replaced, before, after, uploaded}
      */
     public static function compress_pdf_file( $relative ) {
         $relative = ltrim( (string) $relative, '/' );
-        $path     = ABSPATH . $relative;
         $result   = self::shrink_pdf_local( $relative );
         if ( is_wp_error( $result ) ) return $result;
 
         $result['uploaded'] = false;
-        if ( $result['replaced'] ) {
-            $manifest = self::server_manifest();
-            if ( isset( $manifest[ $relative ] ) ) {
-                // Same key as before: the bucket copy is replaced. If this
-                // fails the manifest no longer matches, so the hourly watch
-                // uploads it later.
-                $put = ( new ISXM_Client() )->put_object( $relative, $path, 'application/pdf', (bool) ISXM_Settings::get( 'send_public_acl' ) );
-                if ( ! is_wp_error( $put ) ) {
-                    self::manifest_merge( [ $relative => (int) @filemtime( $path ) ] );
-                    $result['uploaded'] = true;
-                }
-            }
-            delete_transient( self::SERVER_STATS );
-        }
+        if ( $result['replaced'] ) delete_transient( self::SERVER_STATS );
         return $result;
     }
 
@@ -685,24 +709,35 @@ class ISXM_Tools {
         $started = microtime( true );
         $budget  = self::time_budget();
         $processed = 0; $errors = [];
+        $failed = get_option( self::PDF_FAILED, [] );
+        $failed = is_array( $failed ) ? $failed : [];
+        $original_failed = $failed;
         $pending = array_values( array_filter( self::pdf_pending_files(), function ( $f ) use ( $after ) {
             return $after === '' || $after === '0' || strcmp( $f, $after ) > 0;
         } ) );
         foreach ( $pending as $relative ) {
             if ( microtime( true ) - $started >= $budget || ISXM_Job::signal( 'compress_pdf' ) !== '' ) {
+                if ( $failed !== $original_failed ) update_option( self::PDF_FAILED, $failed, false );
                 return [ 'processed' => $processed, 'cursor' => $after, 'done' => false, 'errors' => $errors ];
             }
             $result = self::compress_pdf_file( $relative );
-            if ( is_wp_error( $result ) ) $errors[] = $relative . ': ' . $result->get_error_message();
+            if ( is_wp_error( $result ) ) {
+                $errors[] = $relative . ': ' . $result->get_error_message();
+                $failed[ $relative ] = [ (int) @filemtime( ABSPATH . $relative ), (int) ISXM_Settings::get( 'pdf_dpi' ) ];
+            } else {
+                unset( $failed[ $relative ] );
+            }
             $processed++;
             $after = $relative;
         }
+        if ( $failed !== $original_failed ) update_option( self::PDF_FAILED, $failed, false );
         return [ 'processed' => $processed, 'cursor' => $after, 'done' => true, 'errors' => $errors ];
     }
 
     /** Under a folder that is never uploaded as raw files (site code, uploads)? */
-    private static function server_path_blocked( $relative ) {
-        foreach ( array_merge( self::BLOCKED_SERVER_FOLDERS, [ ISXM_Settings::uploads_relative() ] ) as $blocked ) {
+    private static function server_path_blocked( $relative, $allow_uploads = false ) {
+        $blocked_folders = $allow_uploads ? self::BLOCKED_SERVER_FOLDERS : array_merge( self::BLOCKED_SERVER_FOLDERS, [ ISXM_Settings::uploads_relative() ] );
+        foreach ( $blocked_folders as $blocked ) {
             if ( strpos( $relative, $blocked ) === 0 ) return true;
         }
         // Backups never go to the bucket, whichever folder was chosen above
@@ -736,6 +771,7 @@ class ISXM_Tools {
     public static function offload_server_file( $notes, $relative ) {
         $notes    = (array) $notes;
         $relative = ltrim( (string) $relative, '/' );
+        if ( self::pdf_in_selected_folder( $relative ) && ! ISXM_Settings::is_configured() ) return $notes;
         if ( ! ISXM_Settings::get( 'offload_enabled' ) || ! is_file( ABSPATH . $relative ) ) return $notes;
         if ( preg_match( '#(^|/)\.#', $relative ) || self::server_path_blocked( $relative ) ) return $notes;
 
@@ -1120,6 +1156,15 @@ class ISXM_Tools {
         } ) );
     }
 
+    /** Whether a PDF falls under the folders chosen on the Shrink PDFs card. */
+    private static function pdf_in_selected_folder( $relative ) {
+        if ( strtolower( substr( $relative, -4 ) ) !== '.pdf' ) return false;
+        foreach ( ISXM_Settings::pdf_folders() as $folder ) {
+            if ( strpos( $relative, $folder ) === 0 ) return true;
+        }
+        return false;
+    }
+
     /**
      * Per-folder counts for the Offload Status panel. Cached for five
      * minutes (it walks the disk); every upload batch and settings save
@@ -1151,12 +1196,13 @@ class ISXM_Tools {
             wp_send_json_error( [ 'message' => __( 'Only a network administrator can choose server folders on a multisite network', 'cargo' ) ], 403 );
         }
         $prefix  = isset( $_POST['prefix'] ) ? self::sanitize_prefix( $_POST['prefix'] ) : '';
+        $allow_uploads = ! empty( $_POST['pdf'] );
         $uploads = ISXM_Settings::uploads_relative();
-        if ( $prefix === $uploads ) {
+        if ( $prefix === $uploads && ! $allow_uploads ) {
             // The uploads chip is the whole Media Library: nothing to pick inside.
             wp_send_json_success( [ 'folders' => [], 'truncated' => false, 'prefix' => $prefix, 'media' => $uploads ] );
         }
-        $base   = $prefix === '' ? trailingslashit( (string) realpath( ABSPATH ) ) : self::server_folder_path( $prefix );
+        $base   = $prefix === '' ? trailingslashit( (string) realpath( ABSPATH ) ) : self::server_folder_path( $prefix, $allow_uploads );
         // Browsing down to the uploads folder passes through wp-content/.
         if ( $base === '' && $prefix !== '' && strpos( $uploads, $prefix ) === 0 && is_dir( ABSPATH . $prefix ) ) {
             $base = trailingslashit( (string) realpath( ABSPATH . $prefix ) );
@@ -1168,7 +1214,7 @@ class ISXM_Tools {
         foreach ( (array) scandir( $base ) as $name ) {
             if ( $name === '' || $name[0] === '.' || ! is_dir( $base . $name ) ) continue;
             $folder = $prefix . $name . '/';
-            if ( $folder === $uploads || self::server_folder_path( $folder ) !== '' ) $folders[] = $folder;
+            if ( $folder === $uploads || self::server_folder_path( $folder, $allow_uploads ) !== '' ) $folders[] = $folder;
         }
         wp_send_json_success( [ 'folders' => $folders, 'truncated' => false, 'prefix' => $prefix, 'media' => $uploads ] );
     }
@@ -2046,6 +2092,15 @@ class ISXM_Tools {
         if ( $tool === 'backfill' ) {
             return true;
         }
+        if ( $tool === 'compress_pdf' ) {
+            if ( ISXM_Pdf::ghostscript() === '' && ! apply_filters( 'isxs_pdf_runner', null ) ) {
+                return new WP_Error( 'isxs_no_ghostscript', __( 'Ghostscript (gs) is not installed on this server — ask your host to install it', 'cargo' ) );
+            }
+            if ( ! ISXM_Settings::pdf_folders() ) {
+                return new WP_Error( 'isxs_no_pdf_folders', __( 'Choose at least one folder first', 'cargo' ) );
+            }
+            return true;
+        }
         if ( ! ISXM_Settings::is_configured() ) {
             return new WP_Error( 'isxs_not_configured', __( 'The destination storage is not fully configured — set it up in the “Connections” tab first', 'cargo' ) );
         }
@@ -2072,14 +2127,6 @@ class ISXM_Tools {
             // Same rule as Remove Local Media: with neither on, pages still
             // point at the server copies.
             return new WP_Error( 'isxs_clean_local_unsafe', __( 'Turn on “Write permanent URLs to the database” or “Deliver Offloaded Media” first — otherwise pages still point at the server copies', 'cargo' ) );
-        }
-        if ( $tool === 'compress_pdf' ) {
-            if ( ISXM_Pdf::ghostscript() === '' && ! apply_filters( 'isxs_pdf_runner', null ) ) {
-                return new WP_Error( 'isxs_no_ghostscript', __( 'Ghostscript (gs) is not installed on this server — ask your host to install it', 'cargo' ) );
-            }
-            if ( ! ISXM_Settings::pdf_folders() ) {
-                return new WP_Error( 'isxs_no_pdf_folders', __( 'Choose at least one folder first', 'cargo' ) );
-            }
         }
         if ( $tool === 'offload_folders' && ! ISXM_Settings::server_folders() ) {
             return new WP_Error( 'isxs_no_server_folders', __( 'Choose at least one server folder first', 'cargo' ) );
@@ -3744,13 +3791,13 @@ class ISXM_Tools {
         $stats = self::get_stats( true );
 
         $lines = [
-            '=== Cargo Diagnostic ===',
+            '=== CargoX Diagnostic ===',
             'Generated: ' . gmdate( 'Y-m-d H:i:s' ) . ' UTC',
             '',
             'Site URL: ' . site_url(),
             'WordPress: ' . $wp_version,
             'PHP: ' . PHP_VERSION,
-            'Plugin: Cargo v' . ISXM_PLUGIN_VERSION,
+            'Plugin: CargoX v' . ISXM_PLUGIN_VERSION,
             'OpenSSL: ' . ( function_exists( 'openssl_encrypt' ) ? 'available' : 'MISSING' ),
             '',
             '--- Settings ---',

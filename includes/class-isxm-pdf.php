@@ -76,7 +76,13 @@ class ISXM_Pdf {
         if ( $before <= 0 ) return new WP_Error( 'isxs_pdf_missing', __( 'File not found', 'cargo' ) );
         // Hidden name next to the original (same disk, so rename() works);
         // the folder scans skip dot-files, so a half-written one never goes up.
-        $tmp    = dirname( $path ) . '/.isxs-' . md5( $path ) . '.pdf';
+        // A unique name prevents a scheduled run and a manual request from
+        // writing to each other's output file at the same time.
+        $tmp = @tempnam( dirname( $path ), '.isxs-' );
+        if ( $tmp === false || realpath( dirname( $tmp ) ) !== realpath( dirname( $path ) ) ) {
+            if ( $tmp !== false ) @unlink( $tmp );
+            return new WP_Error( 'isxs_pdf_failed', __( 'Could not create a temporary file — check folder permissions', 'cargo' ) );
+        }
         $runner = $runner ?? function ( $cmd ) { $o = []; $code = 1; @exec( $cmd, $o, $code ); return (int) $code; };
         $code   = $runner( self::command( $gs, $path, $tmp, $dpi ) );
         clearstatcache( true, $tmp );

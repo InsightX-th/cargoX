@@ -56,9 +56,9 @@ foreach ( $olds as $old ) {
 	$name = dirname( $old );
 	echo "=== Old $name still active ===\n";
 	[ $r, $out ] = $run( '$GLOBALS["active"] = [ "akismet/akismet.php", "' . $old . '" ];' );
-	t( "R1 [$name] Cargo does not boot (no ISXM_* code loaded, no fatal from duplicate classes)", is_array( $r ) && ! $r['booted'] && ! $r['has_admin'], $out );
-	t( "R2 [$name] activating Cargo deactivates the old plugins", is_array( $r ) && $r['activation'] && $deactivates_olds( $r ), $out );
-	t( "R3 [$name] admins are told to deactivate and delete the old plugin", is_array( $r ) && strpos( $r['notice'], 'is now Cargo' ) !== false && $r['net_notice'], $out );
+		t( "R1 [$name] CargoX does not boot (no ISXM_* code loaded, no fatal from duplicate classes)", is_array( $r ) && ! $r['booted'] && ! $r['has_admin'], $out );
+		t( "R2 [$name] activating CargoX deactivates the old plugins", is_array( $r ) && $r['activation'] && $deactivates_olds( $r ), $out );
+		t( "R3 [$name] admins are told to deactivate and delete the old plugin", is_array( $r ) && strpos( $r['notice'], 'is now CargoX' ) !== false && $r['net_notice'], $out );
 
 	echo "\n=== Old $name network-active (multisite) ===\n";
 	[ $r, $out ] = $run( '$GLOBALS["ms"] = true; $GLOBALS["sitewide"] = [ "' . $old . '" => time() ];' );
@@ -68,11 +68,11 @@ foreach ( $olds as $old ) {
 
 echo "=== Old plugin already loaded on this request (the activation request) ===\n";
 [ $r, $out ] = $run( 'define( "ISXM_PLUGIN_DIR", "/x/insightx-allhub/" );' );
-t( 'R4 Cargo stands aside and still deactivates the old plugins on activation', is_array( $r ) && ! $r['has_admin'] && $deactivates_olds( $r ), $out );
+t( 'R4 CargoX stands aside and still deactivates the old plugins on activation', is_array( $r ) && ! $r['has_admin'] && $deactivates_olds( $r ), $out );
 
 echo "\n=== Old plugins not active ===\n";
 [ $r, $out ] = $run( '$GLOBALS["active"] = [ "cargo/cargo.php" ];' );
-t( 'R6 Cargo boots normally and deactivates nothing', is_array( $r ) && $r['booted'] && $r['deactivated'] === null && $r['notice'] === '', $out );
+t( 'R6 CargoX boots normally and deactivates nothing', is_array( $r ) && $r['booted'] && $r['deactivated'] === null && $r['notice'] === '', $out );
 t( 'R7 look-alike plugins (insightx-offload-pro, insightx-allhub-pro) are not mistaken for the old ones', ( function () use ( $run ) {
 	[ $r ] = $run( '$GLOBALS["active"] = [ "insightx-offload-pro/insightx-offload.php", "insightx-allhub-pro/insightx-allhub.php" ];' );
 	return is_array( $r ) && $r['booted'];

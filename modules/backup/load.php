@@ -22,8 +22,8 @@ if ( defined( 'ISX_VERSION' ) || class_exists( 'ISX_Admin', false ) ) {
 			if ( ! current_user_can( 'activate_plugins' ) ) {
 				return;
 			}
-			echo '<div class="notice notice-warning"><p><strong>Cargo:</strong> '
-				. esc_html__( 'Backup is now part of Cargo (menu Cargo → Backup). Deactivate and delete the separate InsightX Backup plugin — your backups, schedule and settings carry over.', 'cargo' )
+			echo '<div class="notice notice-warning"><p><strong>CargoX:</strong> '
+				. esc_html__( 'Backup is now part of CargoX (menu CargoX → Backup). Deactivate and delete the separate InsightX Backup plugin — your backups, schedule and settings carry over.', 'cargo' )
 				. '</p></div>';
 		}
 	);

@@ -28,8 +28,8 @@ class ISXM_Admin {
 
     public function register_menu() {
         add_menu_page(
-            __( 'Cargo', 'cargo' ),
-            __( 'Cargo', 'cargo' ),
+            __( 'CargoX', 'cargo' ),
+            __( 'CargoX', 'cargo' ),
             'manage_options',
             self::PAGE_SLUG,
             [ $this, 'render_page' ],
@@ -38,7 +38,7 @@ class ISXM_Admin {
         );
         // Same slug as the parent: renames the first sub-item (WordPress
         // would repeat "Cargo") now that File Manager sits under it.
-        add_submenu_page( self::PAGE_SLUG, __( 'Cargo', 'cargo' ), __( 'Offload', 'cargo' ), 'manage_options', self::PAGE_SLUG, [ $this, 'render_page' ] );
+        add_submenu_page( self::PAGE_SLUG, __( 'CargoX', 'cargo' ), __( 'Offload', 'cargo' ), 'manage_options', self::PAGE_SLUG, [ $this, 'render_page' ] );
     }
 
     public function register_guide_menu() {
@@ -276,7 +276,7 @@ class ISXM_Admin {
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16.6A5 5 0 0 0 18 7h-1.3A7 7 0 1 0 5 15.7"/><path d="M12 12v9"/><path d="m8.5 17.5 3.5 3.5 3.5-3.5"/></svg>
                         </div>
                         <div>
-                            <h1><?php esc_html_e( 'Cargo', 'cargo' ); ?></h1>
+                            <h1><?php esc_html_e( 'CargoX', 'cargo' ); ?></h1>
                             <p class="isxs-tagline"><?php esc_html_e( 'Media and server folders on cloud storage, with CDN delivery, File Manager and PDF compression', 'cargo' ); ?></p>
                         </div>
                     </div>
@@ -1090,7 +1090,7 @@ class ISXM_Admin {
                 <?php endforeach; ?>
             </select>
         </div>
-        <?php $this->toggle( 'pdf_auto', $s['pdf_auto'], __( 'Shrink automatically', 'cargo' ), __( 'PDFs uploaded, created or copied into the folders above through File Manager are shrunk before they go to storage. Needs Ghostscript', 'cargo' ) ); ?>
+        <?php $this->toggle( 'pdf_auto', $s['pdf_auto'], __( 'Shrink automatically', 'cargo' ), __( 'New PDFs in the selected folders are shrunk automatically, including files copied there outside WordPress. Checked every five minutes when WP-Cron runs. Needs Ghostscript', 'cargo' ) ); ?>
         <div class="isxs-field isxs-folder-field isxs-folder-single">
             <label for="isxs-pdf-backup-type"><?php esc_html_e( 'Keep the originals in', 'cargo' ); ?></label>
             <input type="hidden" id="isxs-pdf-backup" value="<?php echo esc_attr( $s['pdf_backup'] ); ?>">
@@ -1110,7 +1110,7 @@ class ISXM_Admin {
         $this->tool_card(
             'compress_pdf',
             __( 'Shrink PDFs', 'cargo' ),
-            __( 'Shrink the PDFs in the chosen folders with Ghostscript and put them back under the same name. Files already on the bucket go up again over the same key. Files that would shrink by less than 10% are left as they are. Runs on the server, so you can close this tab', 'cargo' ),
+            __( 'Shrink PDFs in the selected folders with Ghostscript, without a Storage connection. Files that would shrink by less than 10% stay unchanged. Storage uploads follow the Offload settings separately.', 'cargo' ),
             __( 'Shrink PDFs', 'cargo' ),
             '',
             false,

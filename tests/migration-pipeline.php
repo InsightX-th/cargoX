@@ -254,6 +254,7 @@ ISXM_Offload::set_record( 3, $dest + [ 'files' => [ 'p3.jpg' ], 'missing' => [ '
 ISXM_Offload::set_record( 4, [ 'bucket' => 'old', 'endpoint' => 'https://old.example' ] + $dest + [ 'files' => [ 'p4.jpg' ], 'missing' => [ 'p4-150x150.jpg' ] ] );
 ISXM_Offload::set_record( 5, $dest + [ 'files' => [ 'p5.jpg' ] ] );
 @unlink( ISXM_TEST_UPLOADS . '/p1.jpg' ); // original already removed by "Remove Local Media"
+@unlink( ISXM_TEST_UPLOADS . '/p1-300x300.jpg' ); // leftover from a previous run must not change this fixture
 file_put_contents( ISXM_TEST_UPLOADS . '/p1-150x150.jpg', 'small' );
 $r = ISXM_Offload::complete_missing_sizes( 1, false );
 $puts = [];
@@ -716,7 +717,7 @@ $GLOBALS['isxm_t']['filters']['isxs_pdf_runner'] = function () use ( &$commands 
     };
 };
 $set( [ 'offload_server_folders' => 'download/PDF Spec/', 'pdf_folders' => '', 'pdf_dpi' => 150, 'pdf_backup' => '' ] );
-update_option( ISXM_Tools::SERVER_MANIFEST, [ 'download/PDF Spec/big one.pdf' => filemtime( $pdf_dir . 'big one.pdf' ) ] );
+update_option( ISXM_Tools::SERVER_MANIFEST, [ 'download/PDF Spec/big one.pdf' => 123 ] );
 t( 'Without its own pick it goes through the Offload card\'s folders', ISXM_Settings::pdf_folders() === [ 'download/PDF Spec/' ] );
 t( 'Only PDFs are counted', ISXM_Tools::tool_total( 'compress_pdf' ) === 3 && ! in_array( 'download/PDF Spec/notes.txt', ISXM_Tools::pdf_pending_files(), true ) );
 t( 'A run can start (a runner stands in for Ghostscript)', ISXM_Tools::precheck_tool( 'compress_pdf' ) === true || ! is_wp_error( ISXM_Tools::precheck_tool( 'compress_pdf' ) ) || ISXM_Tools::precheck_tool( 'compress_pdf' )->get_error_code() !== 'isxs_no_ghostscript' );
@@ -725,9 +726,9 @@ if ( PHP_VERSION_ID < 80100 ) $batch->setAccessible( true );
 $r = $batch->invoke( new ISXM_Tools(), '' );
 t( 'The command asks for /ebook and quotes paths with spaces', strpos( $commands[0], '-dPDFSETTINGS=/ebook' ) !== false && strpos( $commands[0], "'" . $pdf_dir . "big one.pdf'" ) !== false, $commands[0] ?? '' );
 t( 'A PDF that shrinks is replaced under the same name', filesize( $pdf_dir . 'big one.pdf' ) === 400 );
-t( '…and, being on the bucket, goes up again over the same key', $pdf_puts() === [ 'download/PDF Spec/big one.pdf' ], json_encode( $pdf_puts() ) );
-t( '…so the manifest has its new time (the hourly watch will not send it again)', ISXM_Tools::server_manifest()['download/PDF Spec/big one.pdf'] === filemtime( $pdf_dir . 'big one.pdf' ) && ! in_array( 'download/PDF Spec/big one.pdf', ISXM_Tools::server_pending_files( 'download/PDF Spec/' ), true ) );
-t( 'A PDF that shrinks by under 10% is left as it is, and not uploaded', filesize( $pdf_dir . 'small.pdf' ) === 100 && count( $pdf_puts() ) === 1 );
+t( 'Shrinking does not call Storage', $pdf_puts() === [], json_encode( $pdf_puts() ) );
+t( 'The manifest stays stale for a separate Offload run', ISXM_Tools::server_manifest()['download/PDF Spec/big one.pdf'] === 123 && in_array( 'download/PDF Spec/big one.pdf', ISXM_Tools::server_pending_files( 'download/PDF Spec/' ), true ) );
+t( 'A PDF that shrinks by under 10% is left as it is', filesize( $pdf_dir . 'small.pdf' ) === 100 );
 t( 'Ghostscript failing: the file is untouched and the error is reported', filesize( $pdf_dir . 'broken.pdf' ) === 200 && count( $r['errors'] ) === 1 && strpos( $r['errors'][0], 'broken.pdf' ) !== false, json_encode( $r ) );
 t( 'No temporary files are left behind', glob( $pdf_dir . '.isxs-*' ) === [] );
 t( 'Bytes saved are counted', (int) get_option( ISXM_Tools::PDF_SAVED ) === 600 );
@@ -752,6 +753,28 @@ t( 'An originals folder inside a folder being shrunk is refused', is_wp_error( I
 t( 'An originals folder inside an Offload folder is refused (it would go up)', is_wp_error( ISXM_Tools::check_pdf_backup( 'download/orig', 'other/', 'download/' ) ) );
 t( 'Site code is refused', is_wp_error( ISXM_Tools::check_pdf_backup( 'wp-content/plugins/x', '', '' ) ) );
 t( 'A folder elsewhere is fine; empty means no originals', ISXM_Tools::check_pdf_backup( 'pdf-originals', 'download/', 'download/' ) === 'pdf-originals/' && ISXM_Tools::check_pdf_backup( '', '', '' ) === '' );
+
+// PDF shrinking must work with no destination credentials and make no upload request.
+$set( [ 'pdf_backup' => '', 'pdf_auto' => true, 'offload_enabled' => true ] );
+$offline = 'download/PDF Spec/offline.pdf';
+file_put_contents( ABSPATH . $offline, '%PDF-' . str_repeat( 'l', 995 ) );
+ISXM_Tools::manifest_merge( [ $offline => 123 ] );
+$disconnected = $conn;
+$disconnected['custom']['bucket'] = '';
+update_option( 'isxs_connections', $disconnected ); ISXM_Settings::flush_cache();
+@unlink( $fake_log );
+t( 'PDF run can start without Storage credentials', ! ISXM_Settings::is_configured() && ISXM_Tools::precheck_tool( 'compress_pdf' ) === true );
+$local_result = ISXM_Tools::compress_pdf_file( $offline );
+t( 'PDF shrinks in place without uploading', ! is_wp_error( $local_result ) && $local_result['replaced'] && ! $local_result['uploaded'] && filesize( ABSPATH . $offline ) === 400 && $pdf_puts() === [] );
+t( 'PDF keeps the old manifest entry until a later upload', ISXM_Tools::server_manifest()[ $offline ] === 123 );
+t( 'PDF remains eligible for a later Offload run', in_array( $offline, ISXM_Tools::server_pending_files( 'download/PDF Spec/' ), true ) );
+$auto_local = 'download/PDF Spec/offline-auto.pdf';
+file_put_contents( ABSPATH . $auto_local, '%PDF-' . str_repeat( 'a', 995 ) );
+$local_notes = ISXM_Tools::offload_server_file( ISXM_Tools::auto_compress_pdf( [], $auto_local ), $auto_local );
+t( 'File Manager auto-shrink also stays local', filesize( ABSPATH . $auto_local ) === 400 && count( $local_notes ) === 1 && $pdf_puts() === [] );
+$set( [ 'pdf_auto' => false ] );
+t( 'PDF compression never requires Storage credentials', ISXM_Tools::precheck_tool( 'compress_pdf' ) === true );
+update_option( 'isxs_connections', $conn ); ISXM_Settings::flush_cache();
 
 // Shrink automatically on File Manager writes (auto at priority 5, then offload at 10).
 $write = function ( $rel ) { return ISXM_Tools::offload_server_file( ISXM_Tools::auto_compress_pdf( [], $rel ), $rel ); };
