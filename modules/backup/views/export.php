@@ -131,7 +131,7 @@ $isx_default   = 'amazon_s3';
 
 		<div id="isx-export-done" class="isx-done-box" style="display:none;">
 			<p class="isx-ok" id="isx-export-done-msg"></p>
-			<a href="#" class="button button-primary isx-btn" id="isx-export-download"><?php esc_html_e( 'Download .wpress', 'insightx-backup' ); ?></a>
+			<a href="#" class="button button-primary isx-btn isx-backup-download" id="isx-export-download"><?php esc_html_e( 'Download .wpress', 'insightx-backup' ); ?></a>
 		</div>
 	</div>
 </div>

@@ -11,28 +11,20 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$isx_cursor  = ISX_Logger::total_count();
-$isx_entries = ISX_Logger::entries();
 $isx_verbose = ISX_Logger::is_verbose();
-
-// Entries written before levels existed have no 'level' — they were all errors.
-$isx_filter = isset( $_GET['level'] ) ? sanitize_key( wp_unslash( $_GET['level'] ) ) : '';
-if ( $isx_filter !== '' ) {
-	$isx_entries = array_values(
-		array_filter(
-			$isx_entries,
-			function ( $entry ) use ( $isx_filter ) {
-				return ( isset( $entry['level'] ) ? $entry['level'] : 'error' ) === $isx_filter;
-			}
-		)
-	);
-}
+$isx_filter  = isset( $_GET['level'] ) ? sanitize_key( wp_unslash( $_GET['level'] ) ) : '';
+$isx_log     = ISX_Logger::entries_since();
+$isx_columns = ISX_Logger::render_columns( $isx_log['entries'], $isx_filter );
+$isx_titles  = array(
+	'browser' => __( 'Browser log', 'insightx-backup' ),
+	'server'  => __( 'Server log', 'insightx-backup' ),
+);
 ?>
 <div class="wrap isx-wrap">
 	<?php ISX_Admin::tabs(); ?>
 	<div class="isx-card">
 		<h1 class="isx-title"><span class="dashicons dashicons-warning"></span> <?php esc_html_e( 'Error Log', 'insightx-backup' ); ?></h1>
-		<p class="isx-muted"><?php esc_html_e( 'Records every failed export/import/backup, with details of the job/step where the problem occurred', 'insightx-backup' ); ?></p>
+		<p class="isx-muted"><?php esc_html_e( 'Match browser and PHP download events using the same download_id.', 'insightx-backup' ); ?></p>
 
 		<?php if ( isset( $_GET['cleared'] ) ) : ?>
 			<div class="isx-progress-warning" style="background:#e3f9f0;border-color:#a7ecd2;color:#0f766e;">
@@ -85,47 +77,45 @@ if ( $isx_filter !== '' ) {
 			<?php endforeach; ?>
 		</p>
 
-		<div class="isx-terminal">
-			<div class="isx-terminal-head">
-				<span class="isx-terminal-dot" style="background:#ff5f56;"></span>
-				<span class="isx-terminal-dot" style="background:#ffbd2e;"></span>
-				<span class="isx-terminal-dot" style="background:#27c93f;"></span>
-				<span class="isx-terminal-title">isx-error.log</span>
-				<span style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:#4ade80;">
-					<span style="width:7px;height:7px;border-radius:50%;background:#4ade80;display:inline-block;animation:isx-log-pulse 1.5s ease-in-out infinite;"></span>
-					<?php esc_html_e( 'real-time', 'insightx-backup' ); ?>
-				</span>
-			</div>
-			<pre id="isx-log-body" class="isx-terminal-body" data-cursor="<?php echo (int) $isx_cursor; ?>" data-level="<?php echo esc_attr( $isx_filter ); ?>"><?php
-			if ( empty( $isx_entries ) ) {
-				?><span id="isx-log-empty" class="isx-muted"><?php esc_html_e( 'No log entries yet', 'insightx-backup' ); ?></span><?php
-			} else {
-				foreach ( $isx_entries as $isx_entry ) {
-					echo ISX_Logger::render_line_html( $isx_entry ); // phpcs:ignore WordPress.Security.EscapeOutput -- already escaped
-				}
-			}
-			?></pre>
+		<div id="isx-log-columns" data-cursor="<?php echo esc_attr( $isx_log['cursor'] ); ?>" data-level="<?php echo esc_attr( $isx_filter ); ?>">
+			<?php foreach ( $isx_titles as $isx_side => $isx_title ) : ?>
+				<section class="isx-terminal" aria-labelledby="isx-log-title-<?php echo esc_attr( $isx_side ); ?>">
+					<h2 class="isx-terminal-head" id="isx-log-title-<?php echo esc_attr( $isx_side ); ?>"><?php echo esc_html( $isx_title ); ?></h2>
+					<pre class="isx-terminal-body" data-side="<?php echo esc_attr( $isx_side ); ?>" tabindex="0" aria-labelledby="isx-log-title-<?php echo esc_attr( $isx_side ); ?>"><?php echo $isx_columns[ $isx_side ]; // phpcs:ignore WordPress.Security.EscapeOutput -- already escaped ?></pre>
+					<p class="isx-terminal-empty" <?php echo $isx_columns[ $isx_side ] !== '' ? 'hidden' : ''; ?>><?php esc_html_e( 'No log entries yet', 'insightx-backup' ); ?></p>
+				</section>
+			<?php endforeach; ?>
 		</div>
-		<style>@keyframes isx-log-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }</style>
+		<p class="isx-muted"><?php esc_html_e( 'Browser log shows events reported by the CargoX page. Server log shows events recorded by CargoX in PHP. Web server and CDN logs remain with your hosting provider.', 'insightx-backup' ); ?></p>
 		<script>
 		(function ($) {
-			var $body  = $('#isx-log-body');
-			var cursor = parseInt($body.data('cursor'), 10) || 0;
-			var level  = $body.data('level') || '';
+			var $columns = $('#isx-log-columns');
+			var $panes = $columns.find('[data-side]');
+			var cursor = $columns.attr('data-cursor');
+			var level = $columns.attr('data-level');
+
+			$panes.each(function () { this.scrollTop = this.scrollHeight; });
 
 			function poll() {
 				$.post(isx.ajax_url, { action: 'isx_log_poll', nonce: isx.nonce, since: cursor, level: level })
 					.done(function (res) {
-						if (!res || !res.success) { return; }
+						if (!res || !res.success || !res.data.columns) { return; }
 						cursor = res.data.cursor;
-						if (res.data.html) {
-							var atBottom = ($body[0].scrollHeight - $body.scrollTop() - $body.innerHeight()) < 40;
-							$('#isx-log-empty').remove();
-							$body.append(res.data.html);
-							if (atBottom) {
-								$body.scrollTop($body[0].scrollHeight);
+						$panes.each(function () {
+							var $pane = $(this);
+							var html = res.data.columns[$pane.attr('data-side')];
+							var atBottom = this.scrollHeight - this.scrollTop - this.clientHeight < 40;
+							if (res.data.reset) {
+								$pane.empty();
 							}
-						}
+							if (html) {
+								$pane.append(html);
+							}
+							$pane.next('.isx-terminal-empty').prop('hidden', this.hasChildNodes());
+							if (atBottom || res.data.reset) {
+								this.scrollTop = this.scrollHeight;
+							}
+						});
 					})
 					.always(function () {
 						window.setTimeout(poll, 2000);

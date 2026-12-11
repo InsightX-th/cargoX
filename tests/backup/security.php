@@ -345,5 +345,41 @@ $ar = isx_method_body( $ADMIN, 'ajax_run' ); $ad = isx_method_body( $ADMIN, 'aja
 t( 'H11 secret-gated runners re-check import authority before running a step', strpos( $ar, 'self::authorize_import_start( $job )' ) !== false && strpos( $ar, 'self::authorize_import_start( $job )' ) < strpos( $ar, 'self::run_step( $job )' ) && strpos( $ad, 'self::authorize_import_start( $job )' ) !== false );
 t( 'H12 import start needs no DISALLOW_FILE_MODS and, before the first step, the creator with import rights', strpos( $ai, 'DISALLOW_FILE_MODS' ) !== false && strpos( $ai, "'creator'" ) !== false && strpos( $ai, 'get_current_user_id()' ) !== false && strpos( $ai, "'heartbeat'" ) !== false );
 
+group( 'I. Browser and server logs' );
+$out = isx_sub( '
+define( "ABSPATH", "/" );
+define( "ISX_STORAGE_PATH", sys_get_temp_dir() . "/isx-log-" . getmypid() );
+define( "DOING_AJAX", true );
+function get_option( $k, $d = false ) { return $k === "isx_log_key" ? str_repeat( "a", 24 ) : $d; }
+function wp_mkdir_p( $d ) { return mkdir( $d, 0777, true ); }
+function wp_json_encode( $v ) { return json_encode( $v ); }
+function isx_htaccess_deny_all() { return "Require all denied"; }
+function __( $s ) { return $s; }
+function date_i18n( $format, $time ) { return gmdate( $format, $time ); }
+function esc_html( $s ) { return htmlspecialchars( $s, ENT_QUOTES ); }
+function esc_attr( $s ) { return esc_html( $s ); }
+require ' . var_export( $MODULE . '/includes/class-isx-logger.php', true ) . ';
+$context = array( "download_id" => "0123456789abcdef" );
+ISX_Logger::log_info( "client", "<browser click>", $context );
+$first = ISX_Logger::entries_since();
+ISX_Logger::log_download( "warn", "server interruption", $context );
+$next = ISX_Logger::entries_since( $first["cursor"] );
+$r = array(
+	"all" => ISX_Logger::render_columns( ISX_Logger::entries_since()["entries"], "" ),
+	"next" => ISX_Logger::render_columns( $next["entries"], "" ),
+	"warnings" => ISX_Logger::render_columns( ISX_Logger::entries_since()["entries"], "warn" ),
+);
+ISX_Logger::clear();
+$r["cleared"] = ISX_Logger::entries_since( $next["cursor"] );
+unlink( ISX_STORAGE_PATH . "/logs/.htaccess" );
+unlink( ISX_STORAGE_PATH . "/logs/index.php" );
+rmdir( ISX_STORAGE_PATH . "/logs" );
+rmdir( ISX_STORAGE_PATH );
+echo json_encode( $r );' );
+$r = json_decode( $out, true );
+t( 'I1 browser beacon and PHP download share an ID in different panes, even with the same browser driver', is_array( $r ) && strpos( $r['all']['browser'], '&lt;browser click&gt;' ) !== false && strpos( $r['all']['server'], 'server interruption' ) !== false && strpos( $r['all']['browser'], 'server interruption' ) === false && strpos( $r['all']['server'], '&lt;browser click&gt;' ) === false && strpos( $r['all']['browser'], '0123456789abcdef' ) !== false && strpos( $r['all']['server'], '0123456789abcdef' ) !== false, $out );
+t( 'I2 incremental poll and warning filter keep the correct pane', is_array( $r ) && $r['next']['browser'] === '' && $r['warnings']['browser'] === '' && $r['next']['server'] === $r['all']['server'] && $r['warnings']['server'] === $r['all']['server'], $out );
+t( 'I3 clearing the log resets both live panes', is_array( $r ) && $r['cleared'] === array( 'entries' => array(), 'cursor' => '', 'reset' => true ), $out );
+
 echo "\n========================================\nTOTAL: $pass passed, $fail failed\n";
 exit( $fail ? 1 : 0 );

@@ -1330,6 +1330,13 @@ table.isx-backups-table tbody td.isx-b-actions {
 
 /* ---------- Log (terminal style) ---------- */
 
+#isx-log-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
 .isx-terminal {
   background: #1e1e2e;
   border-radius: var(--isx-radius-sm);
@@ -1338,25 +1345,11 @@ table.isx-backups-table tbody td.isx-b-actions {
 }
 
 .isx-terminal-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  margin: 0;
   padding: 10px 14px;
   background: #292a3d;
-}
-
-.isx-terminal-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-}
-
-.isx-terminal-title {
-  margin-left: 8px;
-  font-size: 12px;
-  color: #8a8db0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #e7e7f0;
+  font-size: 14px;
 }
 
 .isx-terminal-body {
@@ -1369,7 +1362,17 @@ table.isx-backups-table tbody td.isx-b-actions {
   font-size: 12.5px;
   line-height: 1.7;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.isx-terminal-body:empty {
+  padding: 0;
+}
+
+.isx-terminal-empty {
+  margin: 0;
+  padding: 16px;
+  color: #c5c6d9;
 }
 
 .isx-terminal-tag {

@@ -2091,3 +2091,42 @@ msgstr "ปฏิเสธขั้นตอนนำเข้า: ปิดก�
 #: includes/class-isx-admin.php
 msgid "Import start refused: the request is not from the job creator with import rights"
 msgstr "ปฏิเสธการเริ่มนำเข้า: คำขอไม่ได้มาจากผู้สร้างงานที่มีสิทธิ์นำเข้า"
+
+msgid "Browser log"
+msgstr "บันทึกฝั่งเบราว์เซอร์"
+
+msgid "Server log"
+msgstr "บันทึกฝั่งเซิร์ฟเวอร์"
+
+msgid "Match browser and PHP download events using the same download_id."
+msgstr "ใช้ download_id เดียวกันเพื่อเทียบเหตุการณ์ดาวน์โหลดของเบราว์เซอร์กับ PHP"
+
+msgid "Browser log shows events reported by the CargoX page. Server log shows events recorded by CargoX in PHP. Web server and CDN logs remain with your hosting provider."
+msgstr "ฝั่งเบราว์เซอร์แสดงเหตุการณ์ที่หน้า CargoX ตรวจจับได้ ฝั่งเซิร์ฟเวอร์แสดงเหตุการณ์ที่ CargoX บันทึกจาก PHP ส่วนบันทึกของเว็บเซิร์ฟเวอร์และ CDN ดูได้จากผู้ให้บริการโฮสต์"
+
+msgid "Backup download requested"
+msgstr "กดดาวน์โหลดไฟล์สำรอง"
+
+msgid "Download handed to the web server"
+msgstr "ส่งต่อให้เว็บเซิร์ฟเวอร์จัดการดาวน์โหลด"
+
+msgid "Backup file is empty or its size is unavailable"
+msgstr "ไฟล์สำรองว่างหรืออ่านขนาดไฟล์ไม่ได้"
+
+msgid "Download byte range could not be served"
+msgstr "ส่งข้อมูลตามช่วงไบต์ที่ขอไม่ได้"
+
+msgid "Could not read backup file"
+msgstr "อ่านไฟล์สำรองไม่ได้"
+
+msgid "PHP started streaming the backup"
+msgstr "PHP เริ่มส่งไฟล์สำรอง"
+
+msgid "Connection closed while PHP was streaming"
+msgstr "การเชื่อมต่อปิดระหว่างที่ PHP ส่งไฟล์"
+
+msgid "PHP stopped streaming before the response was complete"
+msgstr "PHP หยุดส่งข้อมูลก่อนครบ"
+
+msgid "PHP finished writing the download response"
+msgstr "PHP เขียนข้อมูลดาวน์โหลดครบแล้ว"

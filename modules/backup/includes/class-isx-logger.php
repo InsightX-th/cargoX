@@ -54,6 +54,11 @@ class ISX_Logger {
 		self::write( 'info', $type, $message, $context );
 	}
 
+	public static function log_download( $level, $message, $context ) {
+		// A log write failure must never insert a PHP warning into the archive.
+		@self::write( $level, 'download', $message, $context ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	}
+
 	/**
 	 * Diagnostic trace — dropped entirely unless verbose mode is on, so the
 	 * normal log stays readable and normal runs pay nothing for it.
@@ -203,6 +208,7 @@ class ISX_Logger {
 			'reset'  => __( 'Reset', 'insightx-backup' ),
 			'system' => __( 'System', 'insightx-backup' ),
 			's3'     => __( 'Storage', 'insightx-backup' ),
+			'download' => __( 'Download', 'insightx-backup' ),
 			'client' => __( 'Browser', 'insightx-backup' ),
 		);
 	}
@@ -272,34 +278,32 @@ class ISX_Logger {
 		return $line . "\n";
 	}
 
-	/**
-	 * Total number of log lines currently on disk — a monotonically
-	 * increasing cursor the Log screen polls against: "give me everything
-	 * past line N" never needs the client to know entry identities, only a
-	 * count.
-	 *
-	 * @return int
-	 */
-	public static function total_count() {
-		return count( self::read_lines() );
+	public static function render_columns( array $entries, $level ) {
+		$columns = array( 'browser' => '', 'server' => '' );
+		foreach ( $entries as $entry ) {
+			if ( $level !== '' && ( $entry['level'] ?? 'error' ) !== $level ) {
+				continue;
+			}
+			// A PHP request initiated by a browser is still a server event.
+			$column = ( $entry['type'] ?? '' ) === 'client' ? 'browser' : 'server';
+			$columns[ $column ] .= self::render_line_html( $entry );
+		}
+		return $columns;
 	}
 
 	/**
-	 * Entries written after cursor $since, oldest-first (the order new lines
-	 * should be appended to the terminal in), capped at $limit per call so a
-	 * verbose run that logged thousands of lines between two polls can't blow
-	 * up a single AJAX response.
-	 *
-	 * @param int $since
-	 * @param int $limit
-	 * @return array { entries: array[], cursor: int }
+	 * Read entries oldest-first. Match the last line seen by its hash because
+	 * trimming the log changes line offsets. A missing cursor resets the panes.
 	 */
-	public static function entries_since( $since, $limit = 300 ) {
+	public static function entries_since( $since = '', $limit = 300 ) {
 		$lines = self::read_lines();
-		$total = count( $lines );
-		$since = max( 0, min( $since, $total ) );
+		$offset = count( $lines );
+		while ( $since !== '' && $offset > 0 && hash( 'sha256', $lines[ $offset - 1 ] ) !== $since ) {
+			--$offset;
+		}
 
-		$slice = array_slice( $lines, $since, $limit );
+		$reset = $offset === 0 && $since !== '';
+		$slice = $since === '' || $reset ? $lines : array_slice( $lines, $offset, $limit );
 
 		$entries = array();
 		foreach ( $slice as $line ) {
@@ -311,10 +315,8 @@ class ISX_Logger {
 
 		return array(
 			'entries' => $entries,
-			// Not $total: if $limit truncated the slice, the next poll must
-			// resume right after what was actually returned, or the lines in
-			// between would be skipped forever.
-			'cursor'  => $since + count( $slice ),
+			'cursor'  => $slice ? hash( 'sha256', end( $slice ) ) : ( $reset ? '' : $since ),
+			'reset'   => $reset,
 		);
 	}
 

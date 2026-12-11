@@ -921,6 +921,17 @@ class ISX_Admin {
 	 * line and refusing one would defeat the point.
 	 */
 	public static function ajax_client_log() {
+		if ( isset( $_POST['event'] ) && $_POST['event'] === 'download_click' ) {
+			self::guard( 'export' );
+			$id   = self::read_download_id( $_POST['download_id'] ?? '' );
+			$mode = $_POST['mode'] ?? '';
+			if ( $id === '' || ! in_array( $mode, array( 'php', 'direct' ), true ) ) {
+				wp_send_json_error( null, 400 );
+			}
+			ISX_Logger::log_info( 'client', __( 'Backup download requested', 'insightx-backup' ), array( 'download_id' => $id, 'mode' => $mode ) );
+			wp_send_json_success();
+		}
+
 		check_ajax_referer( self::NONCE, 'nonce' );
 
 		$level   = isset( $_POST['level'] ) ? sanitize_key( wp_unslash( $_POST['level'] ) ) : 'debug';
@@ -1644,9 +1655,12 @@ class ISX_Admin {
 
 		self::guard( 'export', true );
 
+		$id      = self::read_download_id( $_GET['download_id'] ?? '' );
+		$context = array( 'download_id' => $id !== '' ? $id : substr( str_replace( '-', '', wp_generate_uuid4() ), 0, 16 ) );
 		$name = isset( $_GET['backup'] ) ? sanitize_text_field( wp_unslash( $_GET['backup'] ) ) : '';
 		$path = ISX_Backups::path( $name );
 		if ( $path === null ) {
+			ISX_Logger::log_download( 'warn', __( 'Backup file not found', 'insightx-backup' ), $context + array( 'status' => 404 ) );
 			wp_die( esc_html__( 'File not found', 'insightx-backup' ), '', array( 'response' => 404, 'back_link' => true ) );
 		}
 
@@ -1662,8 +1676,9 @@ class ISX_Admin {
 		}
 		clearstatcache( true, $path );
 
-		$size     = (float) filesize( $path );
+		$size     = (float) @filesize( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- the archive may have been removed since path() resolved it.
 		$filename = basename( $path );
+		$context['file_bytes'] = $size;
 
 		nocache_headers();
 		header( 'Content-Type: application/octet-stream' );
@@ -1678,12 +1693,14 @@ class ISX_Admin {
 		// URI the server should serve from the isx_download_accel filter.
 		$accel = apply_filters( 'isx_download_accel', '', $path, $filename );
 		if ( is_string( $accel ) && $accel !== '' ) {
+			ISX_Logger::log_download( 'info', __( 'Download handed to the web server', 'insightx-backup' ), $context );
 			header( 'X-Accel-Redirect: ' . $accel ); // nginx
 			header( 'X-Sendfile: ' . $path );        // Apache mod_xsendfile
 			exit;
 		}
 
 		if ( $size <= 0 ) {
+			ISX_Logger::log_download( 'warn', __( 'Backup file is empty or its size is unavailable', 'insightx-backup' ), $context );
 			header( 'Content-Length: 0' );
 			exit;
 		}
@@ -1691,38 +1708,59 @@ class ISX_Admin {
 		list( $start, $end ) = self::parse_range( $size );
 
 		if ( $start === null ) {
+			ISX_Logger::log_download( 'warn', __( 'Download byte range could not be served', 'insightx-backup' ), $context + array( 'status' => 416 ) );
 			status_header( 416 );
 			header( 'Content-Range: bytes */' . sprintf( '%.0f', $size ) );
 			exit;
 		}
 
-		$length = $end - $start + 1;
-		if ( $start > 0 || $end < $size - 1 ) {
+		$fh = @fopen( $path, 'rb' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		if ( $fh === false || ( $start > 0 && fseek( $fh, (int) $start ) !== 0 ) ) {
+			if ( $fh !== false ) {
+				fclose( $fh );
+			}
+			header_remove( 'Content-Disposition' );
+			ISX_Logger::log_download( 'error', __( 'Could not read backup file', 'insightx-backup' ), $context + array( 'status' => 500 ) );
+			wp_die( esc_html__( 'Could not open the file', 'insightx-backup' ), '', array( 'response' => 500, 'back_link' => true ) );
+		}
+
+		$length    = $end - $start + 1;
+		$remaining = $length;
+		$status    = $start > 0 || $end < $size - 1 ? 206 : 200;
+		if ( $status === 206 ) {
 			status_header( 206 );
 			header( sprintf( 'Content-Range: bytes %.0f-%.0f/%.0f', $start, $end, $size ) );
 		}
-		// sprintf rather than casting to int: a >2GB archive overflows a 32-bit
-		// int and would advertise a negative or truncated length.
 		header( 'Content-Length: ' . sprintf( '%.0f', $length ) );
 
-		$fh = fopen( $path, 'rb' );
-		if ( $fh === false ) {
-			header_remove( 'Content-Disposition' );
-			header_remove( 'Content-Length' );
-			wp_die( esc_html__( 'Could not open the file', 'insightx-backup' ), '', array( 'response' => 500, 'back_link' => true ) );
-		}
-		if ( $start > 0 ) {
-			fseek( $fh, (int) $start );
-		}
-
+		$context += array( 'status' => $status, 'start_byte' => $start, 'end_byte' => $end, 'response_bytes' => $length );
+		$started = microtime( true );
+		ISX_Logger::log_download( 'info', __( 'PHP started streaming the backup', 'insightx-backup' ), $context );
+		// Let PHP record a disconnect after flush() reports it, then stop reading.
+		ignore_user_abort( true );
+		register_shutdown_function(
+			static function () use ( $context, $started, $length, &$remaining ) {
+				$context += array(
+					'php_output_bytes' => $length - $remaining,
+					'elapsed_ms'       => (int) round( ( microtime( true ) - $started ) * 1000 ),
+				);
+				if ( connection_aborted() ) {
+					ISX_Logger::log_download( 'warn', __( 'Connection closed while PHP was streaming', 'insightx-backup' ), $context );
+				} elseif ( $remaining > 0 ) {
+					ISX_Logger::log_download( 'error', __( 'PHP stopped streaming before the response was complete', 'insightx-backup' ), $context );
+				} else {
+					ISX_Logger::log_download( 'info', __( 'PHP finished writing the download response', 'insightx-backup' ), $context );
+				}
+			}
+		);
 		$chunk_size = 524288; // 512KB
-		while ( $length > 0 && ! feof( $fh ) ) {
-			$chunk = fread( $fh, (int) min( $chunk_size, $length ) );
+		while ( $remaining > 0 && ! feof( $fh ) ) {
+			$chunk = @fread( $fh, (int) min( $chunk_size, $remaining ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- log a short read instead of adding output to the archive.
 			if ( $chunk === false || $chunk === '' ) {
 				break;
 			}
 			echo $chunk; // phpcs:ignore
-			$length -= strlen( $chunk );
+			$remaining -= strlen( $chunk );
 			flush();
 
 			// The client closed the tab or cancelled — stop reading rather than
@@ -1733,6 +1771,10 @@ class ISX_Admin {
 		}
 		fclose( $fh );
 		exit;
+	}
+
+	private static function read_download_id( $value ) {
+		return is_string( $value ) && preg_match( '/\A[a-f0-9]{16}\z/', $value ) ? $value : '';
 	}
 
 	/**
@@ -1791,23 +1833,16 @@ class ISX_Admin {
 	public static function ajax_log_poll() {
 		self::guard( 'export' );
 
-		$since = isset( $_POST['since'] ) ? max( 0, (int) $_POST['since'] ) : 0;
+		$since = isset( $_POST['since'] ) ? sanitize_key( wp_unslash( $_POST['since'] ) ) : '';
 		$level = isset( $_POST['level'] ) ? sanitize_key( wp_unslash( $_POST['level'] ) ) : '';
 
 		$result = ISX_Logger::entries_since( $since );
 
-		$html = '';
-		foreach ( $result['entries'] as $entry ) {
-			if ( $level !== '' && ( isset( $entry['level'] ) ? $entry['level'] : 'error' ) !== $level ) {
-				continue;
-			}
-			$html .= ISX_Logger::render_line_html( $entry );
-		}
-
 		wp_send_json_success(
 			array(
-				'html'   => $html,
-				'cursor' => $result['cursor'],
+				'columns' => ISX_Logger::render_columns( $result['entries'], $level ),
+				'cursor'  => $result['cursor'],
+				'reset'   => $result['reset'],
 			)
 		);
 	}
@@ -2767,12 +2802,15 @@ class ISX_Admin {
 		// navigates to, and logging a blank action for it made a rejected
 		// download indistinguishable from a rejected form post in the log.
 		$action = isset( $_REQUEST['action'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$log_context = $action === 'isx_download'
+			? array( 'download_id' => self::read_download_id( $_GET['download_id'] ?? '' ), 'status' => 403 )
+			: array();
 
 		$allowed = is_multisite()
 			? current_user_can( self::cap( $cap ) )
 			: ( current_user_can( $cap ) || current_user_can( 'manage_options' ) );
 		if ( ! $allowed ) {
-			ISX_Logger::log_warn( 'system', __( 'AJAX request rejected: permission denied', 'insightx-backup' ), array( 'action' => $action, 'cap' => $cap ) );
+			ISX_Logger::log_warn( 'system', __( 'AJAX request rejected: permission denied', 'insightx-backup' ), $log_context + array( 'action' => $action, 'cap' => $cap ) );
 			self::reject( __( 'Permission denied', 'insightx-backup' ), $is_navigation );
 		}
 		// Import and Reset Hub write and delete plugin/theme code — exactly
@@ -2782,7 +2820,7 @@ class ISX_Admin {
 			self::reject( __( 'File modifications are disabled on this site (DISALLOW_FILE_MODS), so import and reset are not available', 'insightx-backup' ), $is_navigation );
 		}
 		if ( ! check_ajax_referer( self::NONCE, 'nonce', false ) ) {
-			ISX_Logger::log_warn( 'system', __( 'AJAX request rejected: invalid or expired nonce', 'insightx-backup' ), array( 'action' => $action ) );
+			ISX_Logger::log_warn( 'system', __( 'AJAX request rejected: invalid or expired nonce', 'insightx-backup' ), $log_context + array( 'action' => $action ) );
 			self::reject( __( 'Invalid or expired nonce. Please refresh this page', 'insightx-backup' ), $is_navigation );
 		}
 	}

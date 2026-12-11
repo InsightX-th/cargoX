@@ -596,6 +596,30 @@
 		return isx.ajax_url + '?action=isx_download&backup=' + encodeURIComponent(backupName) + '&nonce=' + encodeURIComponent(isx.nonce);
 	}
 
+	$(document).on('click auxclick', 'a.isx-backup-download', function (event) {
+		var href = this.getAttribute('href');
+		if (!href || href === '#' || (event.type === 'auxclick' && event.button !== 1)) {
+			return;
+		}
+
+		var url = new URL(this.href);
+		var mode = url.searchParams.get('action') === 'isx_download' ? 'php' : 'direct';
+		var id = Array.from(window.crypto.getRandomValues(new Uint8Array(8)), function (byte) {
+			return ('0' + byte.toString(16)).slice(-2);
+		}).join('');
+		if (mode === 'php') {
+			url.searchParams.set('download_id', id);
+			this.href = url.href;
+		}
+
+		var data = { event: 'download_click', download_id: id, mode: mode };
+		// The attachment stays native. A beacon can survive navigation to a download error page.
+		var beacon = new URLSearchParams($.extend({ action: 'isx_client_log', nonce: isx.nonce }, data));
+		if (!navigator.sendBeacon || !navigator.sendBeacon(isx.ajax_url, beacon)) {
+			post('isx_client_log', data);
+		}
+	});
+
 	/* ---------------- Step-by-step progress UI ---------------- */
 
 	// Labels for the raw `phase` keys the server (class-isx-admin.php

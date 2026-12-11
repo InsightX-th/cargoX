@@ -4,7 +4,7 @@ Tags: offload, s3, minio, cloudflare r2, digitalocean spaces, cdn, migrate, medi
 Requires at least: 7.0
 Tested up to: 7.1.5
 Requires PHP: 7.4
-Stable tag: 1.1.17
+Stable tag: 1.1.18
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -96,6 +96,10 @@ Secret Key ใช้ AES-256-GCM เมื่อ OpenSSL รองรับ แ�
 = ใช้ปลั๊กอิน InsightX Backup อยู่แล้ว ต้องทำอะไร? =
 
 ติดตั้ง CargoX แล้วปิดและลบ InsightX Backup ตัวเดิม ไฟล์สำรอง ตารางเวลา การเชื่อมต่อ และการตั้งค่าเดิมใช้ต่อได้ทันที ระหว่างที่ตัวเดิมยังเปิดอยู่ ส่วนสำรองข้อมูลของ CargoX จะยังไม่ทำงาน (กันการชนกัน) และมีข้อความเตือนให้ลบตัวเดิม
+
+= ดาวน์โหลดไฟล์สำรองแล้วหยุดกลางคัน ดูสาเหตุจากที่ไหน? =
+
+เปิด CargoX → สำรองข้อมูล → Log แล้วเทียบ download_id ระหว่างบันทึกฝั่งเบราว์เซอร์กับฝั่งเซิร์ฟเวอร์ ถ้า CargoX ส่งไฟล์ผ่าน PHP จะเห็นสถานะ HTTP ช่วงไบต์ และจำนวนไบต์ที่ PHP เขียนลงการตอบกลับ ถ้าใช้ลิงก์ตรง ให้เทียบเวลาที่กดดาวน์โหลดกับ log ของเว็บเซิร์ฟเวอร์หรือ CDN
 
 = อัปโหลดไฟล์นอก Media Library ได้ไหม? =
 
