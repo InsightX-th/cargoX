@@ -2600,3 +2600,50 @@ msgstr "ดึงไฟล์กลับไปยังตำแหน่งเ
 #: includes/class-isxm-tools.php
 msgid "Invalid path."
 msgstr "ตำแหน่งไฟล์ไม่ถูกต้อง"
+
+#: includes/class-isxm-admin.php includes/class-isxm-tools.php
+msgid "Delete server copies from a folder"
+msgstr "ลบสำเนาบนเซิร์ฟเวอร์จากโฟลเดอร์"
+
+#: includes/class-isxm-admin.php
+msgid "Choose an offload folder or one of its subfolders. The bucket copy is verified before each server copy is deleted."
+msgstr "เลือกโฟลเดอร์ที่ตั้งไว้ใน Offload media หรือโฟลเดอร์ย่อย ระบบจะตรวจสำเนาบน bucket ก่อนลบไฟล์แต่ละรายการในเครื่อง"
+
+#: includes/class-isxm-admin.php
+msgid "Delete Folder Copies"
+msgstr "ลบสำเนาในโฟลเดอร์"
+
+#: includes/class-isxm-admin.php
+msgid "Folder to clean up"
+msgstr "โฟลเดอร์ที่จะลบสำเนา"
+
+#: includes/class-isxm-admin.php includes/class-isxm-tools.php
+msgid "Choose a folder within the server folders configured for offload."
+msgstr "เลือกโฟลเดอร์ที่ตั้งไว้ใน Offload media หรือโฟลเดอร์ย่อย"
+
+#: includes/class-isxm-admin.php
+#, php-format
+msgid "Delete the verified server copies in %s, including its subfolders?\n\nThe copies on the bucket are kept."
+msgstr "ลบสำเนาที่ตรวจสอบแล้วใน %s รวมโฟลเดอร์ย่อยด้วยไหม?\n\nระบบจะเก็บสำเนาบน bucket ไว้"
+
+#: includes/class-isxm-admin.php
+#, php-format
+msgid "%1$s · %2$s server copies deleted · %3$s freed · %4$s skipped"
+msgstr "%1$s · ลบสำเนาในเครื่อง %2$s ไฟล์ · คืนพื้นที่ %3$s · ข้าม %4$s ไฟล์"
+
+#: includes/class-isxm-admin.php
+msgid "Checking bucket copies…"
+msgstr "กำลังตรวจสำเนาบน bucket…"
+
+#: includes/class-isxm-admin.php
+msgid "Deleting verified server copies…"
+msgstr "กำลังลบสำเนาในเครื่องที่ตรวจสอบแล้ว…"
+
+#: includes/class-isxm-tools.php
+msgid "The destination or URL settings changed. Cancel this job and start it again."
+msgstr "ปลายทางหรือการตั้งค่า URL เปลี่ยนแล้ว ให้ยกเลิกงานนี้แล้วเริ่มใหม่"
+
+#: includes/class-isxm-tools.php
+#, php-format
+msgid "Kept on the server because a matching bucket copy or a safe local path could not be confirmed: %s"
+msgstr "เก็บ %s ไว้บนเซิร์ฟเวอร์เพราะยืนยันสำเนาบน bucket ที่ตรงกันหรือตำแหน่งไฟล์ที่อนุญาตไม่ได้"

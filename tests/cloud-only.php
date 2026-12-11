@@ -238,6 +238,67 @@ t( 'An attachment beyond the search cap reserves its name and blocks a folder co
     && $blocked( ISXM_Tools::cloud_folder_guard( null, $upload_dir ) ) );
 @rmdir( ABSPATH . $upload_dir );
 
+group( 'Manual server-folder cleanup' );
+cloud_fixture( [ 'deliver_enabled' => false, 'persist_urls' => true, 'remove_local' => false ] );
+$db = $GLOBALS['wpdb'];
+$first = $folder . 'A5X_Spec.pdf';
+$second = $folder . 'A7X_Spec.pdf';
+$missing = $folder . 'missing.pdf';
+$late = $folder . 'changed.pdf';
+$neighbor = 'download/Specification/neighbor.pdf';
+foreach ( [ $missing, $late, $neighbor ] as $path ) file_put_contents( ABSPATH . $path, 'verified' );
+$objects = [ '/media/' . $first => 'pdf-a5x', '/media/' . $second => 'wrong!!',
+    '/media/' . $late => 'verified', '/media/' . $neighbor => 'verified' ];
+$remote_methods = [];
+$GLOBALS['isxm_t']['http_provider'] = static function ( $url, $args ) use ( &$objects, &$remote_methods ) {
+    $key = rawurldecode( (string) parse_url( $url, PHP_URL_PATH ) );
+    $method = $args['method'] ?? 'GET';
+    $remote_methods[] = $method;
+    if ( ! isset( $objects[ $key ] ) ) return [ 'response' => [ 'code' => 404 ], 'headers' => [], 'body' => '' ];
+    $content = $objects[ $key ];
+    if ( $method === 'GET' && isset( $args['filename'] ) ) file_put_contents( $args['filename'], $content );
+    return [ 'response' => [ 'code' => 200 ],
+        'headers' => [ 'content-length' => (string) strlen( $content ), 'etag' => '"' . md5( $content ) . '"' ], 'body' => '' ];
+};
+$is_site_url = static function ( $path ) { return home_url( '/' ) . str_replace( ' ', '%20', $path ); };
+$original_links = $is_site_url( $first ) . ' ' . $is_site_url( $second ) . ' ' . $is_site_url( $neighbor );
+$db->insert( $db->posts, [ 'ID' => 1, 'post_content' => $original_links ] );
+t( 'Manual cleanup rejects unconfigured, parent and traversal paths', is_wp_error( ISXM_Tools::server_cleanup_cursor( 'wp-content' ) )
+    && is_wp_error( ISXM_Tools::server_cleanup_cursor( 'download/../wp-content' ) ) && is_wp_error( ISXM_Tools::server_cleanup_cursor( '' ) ) );
+$file_count = count( ISXM_Tools::server_folder_files( $folder ) );
+$job = ISXM_Job::start( 'clean_server_local', $file_count, ISXM_Tools::server_cleanup_cursor( $folder ) );
+$batch = ISXM_Tools::execute_batch( $job->tool, $job->cursor );
+$job->record_batch( $batch['processed'], $batch['cursor'], $batch['errors'] );
+t( 'Manual cleanup works with automatic removal off and skips missing and same-size different bytes',
+    $job->cursor['phase'] === 'rewriting' && $job->error_count === 2 && isset( $job->cursor['files'][ $first ] )
+    && ! isset( $job->cursor['files'][ $second ] ) && is_file( ABSPATH . $first ) );
+$db->fail_write = true;
+t( 'Manual cleanup keeps all local files if rewriting fails', is_wp_error( ISXM_Tools::execute_batch( $job->tool, $job->cursor ) )
+    && is_file( ABSPATH . $first ) && is_file( ABSPATH . $late ) );
+$db->fail_write = false;
+$batch = ISXM_Tools::execute_batch( $job->tool, $job->cursor );
+$job->record_batch( $batch['processed'], $batch['cursor'], $batch['errors'] );
+$links = $db->get_var( 'SELECT post_content FROM wp_posts WHERE ID=1' );
+t( 'Manual rewrite covers encoded folder names and leaves skipped and neighboring links alone',
+    $job->cursor['phase'] === 'cleanup' && $links !== $original_links && strpos( $links, $is_site_url( $first ) ) === false
+    && strpos( $links, '/media/download/Specification/ADAM%20AUDIO/A5X_Spec.pdf' ) !== false
+    && strpos( $links, $is_site_url( $second ) ) !== false && strpos( $links, $is_site_url( $neighbor ) ) !== false );
+$objects[ '/media/' . $late ] = 'modified';
+$cleanup_checkpoint = $job->cursor;
+$batch = ISXM_Tools::execute_batch( $job->tool, $job->cursor );
+$job->record_batch( $batch['processed'], $batch['cursor'], $batch['errors'] );
+t( 'Manual cleanup keeps intervening changes and never writes to or deletes objects from the bucket',
+    $batch['done'] && ! is_file( ABSPATH . $first ) && is_file( ABSPATH . $second ) && is_file( ABSPATH . $missing )
+    && is_file( ABSPATH . $late ) && is_file( ABSPATH . $neighbor )
+    && array_diff( $remote_methods, [ 'GET', 'HEAD' ] ) === []
+    && isset( ISXM_Tools::cloud_only()[ $first ] ) && $objects[ '/media/' . $first ] === 'pdf-a5x' );
+t( 'Manual cleanup reports the selected folder, actual deletions, bytes and skips',
+    $job->cursor['bytes'] === 7 && $job->cursor['deleted'] === 1 && $job->error_count === 3 && $job->to_payload()['server_cleanup']['folder'] === $folder );
+$replayed = ISXM_Tools::execute_batch( $job->tool, $cleanup_checkpoint );
+t( 'Replaying cleanup from before the unlink recovers the deletion count', $replayed['done'] && $replayed['cursor']['deleted'] === 1 );
+cloud_fixture( [ 'deliver_enabled' => false, 'persist_urls' => false, 'remove_local' => false ] );
+t( 'Manual cleanup requires a URL delivery mode', is_wp_error( ISXM_Tools::precheck_tool( 'clean_server_local' ) ) );
+
 function fake_log( $log ) {
     return array_map( function ( $l ) { return json_decode( $l, true ); }, is_file( $log ) ? file( $log ) : [] );
 }

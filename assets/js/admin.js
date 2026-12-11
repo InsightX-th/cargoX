@@ -624,6 +624,10 @@
     Object.keys(jobs).some((tool) => jobs[tool].state === "running");
 
   const phaseLabel = (job) => {
+    if (job.tool === "clean_server_local") {
+      if (job.phase === "verifying") return cfg.i18n.serverCleanupVerifying;
+      if (job.phase === "cleanup") return cfg.i18n.serverCleanupRemoving;
+    }
     if (job.activity && ["guid", "cleanup"].includes(job.activity.stage)) {
       // Finalize used to show a bare label for what can be hundreds of
       // thousands of rows: show the count and, once measured, the time left.
@@ -671,6 +675,10 @@
     const $count = $card.find(".isxs-tool-count");
     const $eta = $card.find(".isxs-tool-eta");
     const $errors = $card.find(".isxs-tool-errors");
+    const cleanup = job && job.server_cleanup;
+    $card.find(".isxs-server-cleanup-result")
+      .prop("hidden", !cleanup)
+      .text(cleanup ? fmt(i18n.serverCleanupResult, cleanup.folder, cleanup.deleted.toLocaleString(), cleanup.bytes, job.error_count.toLocaleString()) : "");
     const originalLabel = $card.data("originalRunLabel");
     // The idle button keeps its per-tool style (e.g. the delete tool's
     // red "Remove all files from the bucket"); while a job is RUNNING it is
@@ -961,8 +969,6 @@
 
   };
 
-  // The Delete card drives one of two tools, picked in its dropdown:
-  // clean_local (server copies) or remove (bucket copies).
   const $deleteMode = $("#isxs-delete-mode");
   const setDeleteMode = (tool) => {
     const $card = $deleteMode.closest(".isxs-tool");
@@ -970,20 +976,23 @@
     if (!$card.length || !$opt.length) return;
     $deleteMode.val(tool);
     $card.attr("data-tool", tool).data("tool", tool);
+    $card.data("originalRunLabel", $opt.data("button"));
     $card.find(".isxs-tool-body > p").first().text($opt.data("desc"));
     $card.find(".isxs-tool-run").text($opt.data("button"));
   };
-  // A run of either tool owns the card until it finishes or is cancelled.
+  // A run owns the delete card and its folder until it finishes or is cancelled.
   const syncDeleteCard = () => {
     if (!$deleteMode.length) return;
-    const busy = ["remove", "clean_local"].find(
+    const busy = ["remove", "clean_local", "clean_server_local"].find(
       (t) => jobs[t] && ["running", "paused", "error"].includes(jobs[t].state),
     );
     if (busy && $deleteMode.val() !== busy) setDeleteMode(busy);
     $deleteMode.prop("disabled", !!busy);
+    $("#isxs-cleanup-folder-field").prop("hidden", !!busy || $deleteMode.val() !== "clean_server_local");
   };
   $deleteMode.on("change", () => {
     setDeleteMode($deleteMode.val());
+    syncDeleteCard();
     renderToolCard($deleteMode.closest(".isxs-tool"), jobs[$deleteMode.val()]);
   });
 
@@ -1186,6 +1195,16 @@
     if (tool === "remove" && !resume && !window.confirm(cfg.i18n.confirmRemove)) {
       return;
     }
+    const extra = resume ? { resume: 1 } : {};
+    if (tool === "clean_server_local" && !resume) {
+      const folder = $("#isxs-cleanup-folder").val();
+      if (!folder) {
+        showToast(cfg.i18n.chooseCleanupFolder, true);
+        return;
+      }
+      if (!window.confirm(fmt(cfg.i18n.confirmCleanServer, folder))) return;
+      extra.folder = folder;
+    }
 
     // Optimistic: swap to the running layout now — start button away, stops
     // in its place — and let the response (or the next poll) confirm it. A
@@ -1209,7 +1228,7 @@
     // something — the server response (or the next poll) fills it in.
     $card.find(".isxs-tool-progress").removeAttr("hidden");
     $card.find(".isxs-tool-eta").text("");
-    jobAction("isxs_job_start", tool, resume ? { resume: 1 } : {});
+    jobAction("isxs_job_start", tool, extra);
   });
 
   $(".isxs-tool .isxs-tool-stop").on("click", (e) => {
@@ -1743,7 +1762,7 @@
   // server decides on save which picked folder is the Media Library) and
   // "Upload server folders".
   // single: one folder at most (picking another replaces it).
-  const folderPicker = ($field, $input, action, mediaBadge, single, allowUploads) => {
+  const folderPicker = ($field, $input, action, mediaBadge, single, allowUploads, roots) => {
     const $chips = $field.find(".isxs-folder-chips");
     const $type = $field.find(".isxs-folder-type");
     const $browse = $field.find(".isxs-folder-browse");
@@ -1758,6 +1777,7 @@
     };
     const selected = () => $input.val().split(/[,\n]+/).map(normalize).filter(Boolean);
     const media = () => (mediaBadge ? mediaBadge() : "");
+    const selectable = (folder) => !roots || roots().some((root) => folder.startsWith(root));
 
     const renderChips = () => {
       $chips.find(".isxs-chip").remove();
@@ -1776,6 +1796,10 @@
     };
 
     const setSelected = (folder, on) => {
+      if (on && !selectable(folder)) {
+        showToast(cfg.i18n.chooseCleanupFolder, true);
+        return;
+      }
       const list = single && on ? [] : selected().filter((f) => f !== folder);
       if (on) list.push(folder);
       $input.val(list.join(", ")).trigger("change");
@@ -1794,7 +1818,10 @@
             return;
           }
           const chosen = selected();
-          res.data.folders.forEach((folder) => {
+          const folders = roots
+            ? res.data.folders.filter((folder) => selectable(folder) || roots().some((root) => root.startsWith(folder)))
+            : res.data.folders;
+          folders.forEach((folder) => {
             const $li = $("<li class='isxs-tree-node' role='treeitem' aria-expanded='false'>");
             const $row = $("<div class='isxs-tree-row'>").appendTo($li);
             const $children = $("<ul class='isxs-tree-children' role='group' hidden>").appendTo($li);
@@ -1817,6 +1844,7 @@
             const $label = $("<label>").appendTo($row);
             $("<input type='checkbox'>")
               .data("folder", folder)
+              .prop("disabled", !selectable(folder))
               .prop("checked", chosen.includes(folder))
               .on("change", (e) => setSelected(folder, e.currentTarget.checked))
               .appendTo($label);
@@ -1829,7 +1857,7 @@
             $list.append($li);
           });
           $status.text(
-            prefix === "" && !res.data.folders.length ? cfg.i18n.folderEmpty : res.data.truncated ? cfg.i18n.folderMore : "",
+            prefix === "" && !folders.length ? cfg.i18n.folderEmpty : res.data.truncated ? cfg.i18n.folderMore : "",
           );
         })
         .fail(() => $status.text(cfg.i18n.error));
@@ -1856,14 +1884,18 @@
     renderChips();
   };
 
+  const cleanupRoots = () => ($("#isxs-offload-folders").val() || "").split(",")
+    .map((folder) => folder.trim().replace(/\/+$/, "") + "/")
+    .filter((folder) => folder !== "/" && folder !== cfg.uploadsPath);
   [
     ["#isxs-source-folders", "isxs_source_folders", () => cfg.sourceMedia],
     ["#isxs-offload-folders", "isxs_server_folders", () => cfg.uploadsPath],
     ["#isxs-pdf-folders", "isxs_server_folders", null, false, true],
     ["#isxs-pdf-backup", "isxs_server_folders", null, true],
-  ].forEach(([input, action, badge, single, allowUploads]) => {
+    ["#isxs-cleanup-folder", "isxs_server_folders", null, true, false, cleanupRoots],
+  ].forEach(([input, action, badge, single, allowUploads, roots]) => {
     const $field = $(input).closest(".isxs-folder-field");
-    if ($field.length) folderPicker($field, $(input), action, badge, single, allowUploads);
+    if ($field.length) folderPicker($field, $(input), action, badge, single, allowUploads, roots);
   });
 
   // Shrink PDFs cannot start without Ghostscript on the server.

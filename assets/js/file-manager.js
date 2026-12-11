@@ -700,7 +700,7 @@
         line(t.perm, esc(permText(row))) +
         (isDir(row) ? "" : line(t.infoBucket, esc(row.bucket ? t.yes : t.no))) +
         (row.bucket && cfg.bucketUrl ? line(t.infoUrl, link(publicUrl(row))) : "") +
-        (row.path ? line(t.infoSiteUrl, link(urlOf(cfg.siteUrl, row.path))) : "") +
+        (row.path ? line(t.infoSiteUrl, row.cloud ? "-" : link(urlOf(cfg.siteUrl, row.path))) : "") +
         "</table>" +
         (isDir(row) || !row.path || row.cloud ? "" : '<div class="isxs-fm-check"><button type="button" class="isxs-btn isxs-btn-ghost isxs-fm-check-btn">' + esc(t.checkBucket) + '</button><p class="isxs-fm-check-out"></p></div>'),
       ok: t.close,

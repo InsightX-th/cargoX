@@ -1036,32 +1036,38 @@ class ISXM_Tools {
      * @return array|WP_Error
      */
     private function rewrite_server_links( $rest ) {
-        global $wpdb;
-        $started = microtime( true );
-        $budget  = self::time_budget();
-        $tables  = self::rewrite_tables();
-        $keys    = array_keys( $tables );
         list( $position, $cutoff ) = array_pad( explode( '|', $rest, 2 ), 2, sprintf( '%.6F', microtime( true ) ) );
-        $parts   = explode( ':', $position, 2 );
-        $idx     = isset( $tables[ $parts[0] ] ) ? array_search( $parts[0], $keys, true ) : 0;
-        $after   = (int) ( $parts[1] ?? 0 );
-        $probes  = self::server_link_probes();
+        $probes = self::server_link_probes();
         if ( ! $probes || ! ISXM_Offload::should_persist_urls() ) {
             return [ 'processed' => 0, 'cursor' => '', 'done' => true, 'errors' => [] ];
         }
-        while ( microtime( true ) - $started < $budget ) {
-            $cfg    = $tables[ $keys[ $idx ] ];
-            $window = ISXM_DB_Rewriter::rewrite_window( $cfg['table'], $cfg['id_col'], $cfg['value_col'], [ __CLASS__, 'server_url_map' ],
-                $after, self::REWRITE_WINDOW, $cfg['ref_col'], $cfg['kind'], $started + $budget, $probes );
+        $result = self::server_rewrite_window( $position, [ __CLASS__, 'server_url_map' ], $probes );
+        if ( is_wp_error( $result ) ) return $result;
+        $cleanup = $result['done'] && self::defer_server_drop() && self::pending_server_drop();
+        $next = $result['done'] ? ( $cleanup ? 'cleanup|' . $cutoff : '' ) : 'rewrite|' . $result['position'] . '|' . $cutoff;
+        return [ 'processed' => 0, 'cursor' => $next, 'done' => $result['done'] && ! $cleanup, 'errors' => [],
+            'phase' => $cleanup ? 'cleanup' : ( $result['done'] ? '' : 'rewriting' ) ];
+    }
+
+    /** Advance the shared URL rewrite, with a caller-supplied scope and map. */
+    private static function server_rewrite_window( $position, callable $map, array $probes ) {
+        $deadline = microtime( true ) + self::time_budget();
+        $tables = self::rewrite_tables();
+        $keys = array_keys( $tables );
+        $parts = explode( ':', $position, 2 );
+        $index = isset( $tables[ $parts[0] ] ) ? array_search( $parts[0], $keys, true ) : 0;
+        $after = (int) ( $parts[1] ?? 0 );
+        while ( microtime( true ) < $deadline ) {
+            $cfg = $tables[ $keys[ $index ] ];
+            $window = ISXM_DB_Rewriter::rewrite_window( $cfg['table'], $cfg['id_col'], $cfg['value_col'], $map,
+                $after, self::REWRITE_WINDOW, $cfg['ref_col'], $cfg['kind'], $deadline, $probes );
             if ( is_wp_error( $window ) ) return $window;
             if ( ! $window['done'] ) { $after = $window['last_id']; break; }
-            $idx++; $after = 0;
-            if ( $idx >= count( $keys ) ) {
-                $cleanup = self::defer_server_drop() && self::pending_server_drop();
-                return [ 'processed' => 0, 'cursor' => $cleanup ? 'cleanup|' . $cutoff : '', 'done' => ! $cleanup, 'errors' => [], 'phase' => $cleanup ? 'cleanup' : '' ];
-            }
+            $index++;
+            $after = 0;
+            if ( $index >= count( $keys ) ) return [ 'position' => '', 'done' => true ];
         }
-        return [ 'processed' => 0, 'cursor' => 'rewrite|' . $keys[ $idx ] . ':' . $after . '|' . $cutoff, 'done' => false, 'errors' => [], 'phase' => 'rewriting' ];
+        return [ 'position' => $keys[ $index ] . ':' . $after, 'done' => false ];
     }
 
     /**
@@ -1073,20 +1079,20 @@ class ISXM_Tools {
      *
      * @return array<string,string>
      */
-    public static function server_url_map( $content ) {
-        $manifest = self::server_manifest();
-        $folders  = ISXM_Settings::server_folders();
+    public static function server_url_map( $content, ?array $folders = null, ?array $verified = null ) {
+        $manifest = $verified ?? self::server_manifest();
+        $folders = $folders ?? ISXM_Settings::server_folders();
         if ( ! $folders || ! $manifest ) return [];
         // With or without "www.", whichever the Site Address uses: links in
         // content are often typed the other way round.
         $host  = preg_replace( '#^(https?://)?(www\.)?#i', '', untrailingslashit( home_url( '/' ) ) );
         $plain = str_replace( '\/', '/', (string) $content );
-        $alts  = implode( '|', array_map( function ( $f ) { return preg_quote( $f, '#' ); }, $folders ) );
+        $alts  = implode( '|', array_map( function ( $f ) { return preg_quote( $f, '#' ); }, self::server_url_folders( $folders ) ) );
         if ( ! preg_match_all( '#https?://(?:www\.)?' . preg_quote( $host, '#' ) . '/((?:' . $alts . ')[^"\'\s<>()\\\\?\#]*)#u', $plain, $m, PREG_SET_ORDER ) ) {
             return [];
         }
-        $cloud = self::cloud_only();
-        $pending = self::pending_server_drop();
+        $cloud = $verified === null ? self::cloud_only() : [];
+        $pending = $verified === null ? self::pending_server_drop() : [];
         $map  = [];
         foreach ( $m as $hit ) {
             $relative = rawurldecode( $hit[1] );
@@ -1142,11 +1148,18 @@ class ISXM_Tools {
      *
      * @return string[]
      */
-    public static function server_link_probes() {
+    private static function server_url_folders( array $folders ) {
+        $encoded = array_map( static function ( $folder ) {
+            return implode( '/', array_map( 'rawurlencode', explode( '/', $folder ) ) );
+        }, $folders );
+        return array_unique( array_merge( $folders, $encoded ) );
+    }
+
+    public static function server_link_probes( ?array $folders = null ) {
         global $wpdb;
         $bare   = preg_replace( '#^(https?://)?(www\.)?#i', '', untrailingslashit( home_url( '/' ) ) );
         $probes = [];
-        foreach ( ISXM_Settings::server_folders() as $folder ) {
+        foreach ( self::server_url_folders( $folders ?? ISXM_Settings::server_folders() ) as $folder ) {
             foreach ( [ $bare, 'www.' . $bare ] as $host ) {
                 $plain    = '//' . $host . '/' . $folder;
                 $probes[] = '%' . $wpdb->esc_like( $plain ) . '%';
@@ -1234,6 +1247,7 @@ class ISXM_Tools {
         foreach ( $unset as $key ) unset( $list[ $key ] );
         foreach ( $set as $key => $info ) {
             $list[ $key ] = [ 'size' => (int) $info['size'], 'mtime' => (int) $info['mtime'] ] + self::server_destination( $info );
+            if ( isset( $info['cleanup_run'] ) ) $list[ $key ]['cleanup_run'] = (string) $info['cleanup_run'];
         }
         update_option( self::SERVER_CLOUD_ONLY, $list, false );
         delete_transient( self::SERVER_STATS );
@@ -1451,16 +1465,20 @@ class ISXM_Tools {
         $local    = ABSPATH . $relative;
         clearstatcache( true, $local );
         $canonical = rtrim( (string) realpath( ABSPATH ), '/' ) . '/' . $relative;
-        if ( ! is_file( $local ) || realpath( $local ) !== $canonical || isset( self::keep_local()[ $relative ] ) ) return false;
+        if ( ! is_file( $local ) || realpath( $local ) !== $canonical
+            || ( ! isset( $info['cleanup_run'] ) && isset( self::keep_local()[ $relative ] ) ) ) return false;
         $size  = (int) filesize( $local );
         $mtime = (int) filemtime( $local );
         if ( ( $info['mtime'] ?? $mtime ) !== $mtime || ( $info['size'] ?? $size ) !== $size ) return false;
         $destination = self::server_destination( $info ?: ISXM_Settings::all() );
         $head  = ( $client ?? new ISXM_Client() )->head_object( $relative );
         if ( is_wp_error( $head ) || empty( $head['exists'] ) || (int) $head['size'] !== $size ) return false;
+        if ( ! empty( $info['etag'] ) && $head['etag'] !== $info['etag'] ) return false;
+        if ( isset( $info['sha256'] ) && @hash_file( 'sha256', $local ) !== $info['sha256'] ) return false;
         clearstatcache( true, $local );
         if ( realpath( $local ) !== $canonical || @filemtime( $local ) !== $mtime || @filesize( $local ) !== $size ) return false;
         $record = [ 'size' => $size, 'mtime' => $mtime ] + $destination;
+        if ( isset( $info['cleanup_run'] ) ) $record['cleanup_run'] = $info['cleanup_run'];
         self::cloud_only_merge( [ $relative => $record ] );
         if ( ( self::cloud_only()[ $relative ] ?? null ) !== $record ) return false;
         return @unlink( $local );
@@ -2474,6 +2492,7 @@ class ISXM_Tools {
             'compress_pdf' => __( 'Shrink PDFs', 'cargo' ),
             'download'     => __( 'Download files back from the bucket', 'cargo' ),
             'clean_local'  => __( 'Delete server copies already in the bucket', 'cargo' ),
+            'clean_server_local' => __( 'Delete server copies from a folder', 'cargo' ),
             'remove'       => __( 'Remove files from the bucket', 'cargo' ),
             'migrate'      => __( 'Move files from the source bucket', 'cargo' ),
             'wc_downloads' => __( 'Check WooCommerce product files', 'cargo' ),
@@ -2600,7 +2619,7 @@ class ISXM_Tools {
         if ( $tool === 'offload' && ! ISXM_Settings::get( 'offload_media_library' ) && ! ISXM_Settings::server_folders() ) {
             return new WP_Error( 'isxs_offload_nothing', __( 'Choose at least one folder to offload first', 'cargo' ) );
         }
-        if ( $tool === 'clean_local' && ! ISXM_Settings::get( 'persist_urls' ) && ! ISXM_Settings::get( 'deliver_enabled' ) ) {
+        if ( in_array( $tool, [ 'clean_local', 'clean_server_local' ], true ) && ! ISXM_Settings::get( 'persist_urls' ) && ! ISXM_Settings::get( 'deliver_enabled' ) ) {
             // Same rule as Remove Local Media: with neither on, pages still
             // point at the server copies.
             return new WP_Error( 'isxs_clean_local_unsafe', __( 'Turn on “Write permanent URLs to the database” or “Deliver Offloaded Media” first — otherwise pages still point at the server copies', 'cargo' ) );
@@ -2719,7 +2738,7 @@ class ISXM_Tools {
      * behaves identically with respect to pausing, resuming and counting.
      *
      * @param string     $tool   Tool slug.
-     * @param int|string $cursor Resume cursor from the job record.
+     * @param int|string|array $cursor Resume cursor from the job record.
      * @return array{processed:int,cursor:mixed,done:bool,errors:string[],total_delta?:int,total_complete?:bool,phase?:string}|WP_Error
      */
     public static function execute_batch( $tool, $cursor ) {
@@ -2754,6 +2773,8 @@ class ISXM_Tools {
                     return $instance->batch_download( $cursor );
                 case 'clean_local':
                     return $instance->batch_clean_local( $cursor );
+                case 'clean_server_local':
+                    return self::batch_clean_server_local( $cursor, $job ? $job->run_id : '' );
                 case 'remove':
                     return $instance->batch_remove( $cursor );
                 case 'migrate':
@@ -4019,6 +4040,123 @@ class ISXM_Tools {
     private function batch_clean_local( $cursor ) {
         $result = $this->run_offloaded_batch( (int) $cursor, [ __CLASS__, 'clean_local_one' ] );
         return self::batch_result( $result );
+    }
+
+    /** The selection must be a real directory inside a configured offload folder. */
+    private static function server_cleanup_folder( $input ) {
+        $relative = ( new ISXM_File_Manager() )->normalize( $input );
+        if ( is_wp_error( $relative ) || $relative === '' ) return '';
+        $folder = $relative . '/';
+        $root = trailingslashit( (string) realpath( ABSPATH ) );
+        if ( self::server_folder_path( $folder ) !== $root . $folder ) return '';
+        foreach ( ISXM_Settings::server_folders() as $selected ) {
+            if ( strpos( $folder, $selected ) === 0 ) return $folder;
+        }
+        return '';
+    }
+
+    /** Capture the selected folder and the destination the administrator confirmed. */
+    public static function server_cleanup_cursor( $input ) {
+        $folder = self::server_cleanup_folder( $input );
+        if ( $folder === '' ) {
+            return new WP_Error( 'isxs_cleanup_folder', __( 'Choose a folder within the server folders configured for offload.', 'cargo' ) );
+        }
+        $settings = ISXM_Settings::all();
+        return [
+            'folder' => $folder, 'destination' => self::server_destination( $settings ),
+            'base' => ISXM_Settings::public_base_url(), 'rewrite' => (bool) $settings['persist_urls'],
+            'phase' => 'verifying', 'after' => '', 'position' => 'posts:0', 'files' => [], 'deleted' => 0, 'bytes' => 0,
+        ];
+    }
+
+    /** Compare actual bytes so an unrelated object of the same size cannot approve a deletion. */
+    private static function verify_server_copy( ISXM_Client $client, $relative ) {
+        $local = ABSPATH . $relative;
+        clearstatcache( true, $local );
+        $size = @filesize( $local );
+        $mtime = @filemtime( $local );
+        if ( $size === false || $mtime === false ) return null;
+        $before = $client->head_object( $relative );
+        if ( is_wp_error( $before ) || empty( $before['exists'] ) || $before['size'] !== $size ) return null;
+        $hash = @hash_file( 'sha256', $local );
+        $temp = $hash !== false ? @tempnam( get_temp_dir(), 'isxs-check-' ) : false;
+        if ( $temp === false ) return null;
+        try {
+            $download = $client->get_object_to_file( $relative, $temp );
+            if ( is_wp_error( $download ) || @hash_file( 'sha256', $temp ) !== $hash ) return null;
+        } finally {
+            @unlink( $temp );
+        }
+        $after = $client->head_object( $relative );
+        if ( is_wp_error( $after ) || empty( $after['exists'] ) || $after['size'] !== $size
+            || $after['etag'] !== $before['etag'] || $after['modified'] !== $before['modified'] ) return null;
+        return [ 'size' => $size, 'mtime' => $mtime, 'sha256' => $hash, 'etag' => $after['etag'] ];
+    }
+
+    private static function batch_clean_server_local( $cursor, $run_id ) {
+        if ( ! is_array( $cursor ) || $run_id === '' || self::server_cleanup_folder( $cursor['folder'] ?? '' ) === '' ) {
+            return new WP_Error( 'isxs_cleanup_folder', __( 'Choose a folder within the server folders configured for offload.', 'cargo' ) );
+        }
+        $settings = ISXM_Settings::all();
+        if ( $cursor['destination'] !== self::server_destination( $settings ) || $cursor['base'] !== ISXM_Settings::public_base_url()
+            || $cursor['rewrite'] !== (bool) $settings['persist_urls'] ) {
+            return new WP_Error( 'isxs_cleanup_destination', __( 'The destination or URL settings changed. Cancel this job and start it again.', 'cargo' ) );
+        }
+        if ( $cursor['phase'] === 'rewriting' ) {
+            $folders = [ $cursor['folder'] ];
+            $map = static function ( $content ) use ( $cursor, $folders ) {
+                return self::server_url_map( $content, $folders, $cursor['files'] );
+            };
+            $rewrite = self::server_rewrite_window( $cursor['position'], $map, self::server_link_probes( $folders ) );
+            if ( is_wp_error( $rewrite ) ) return $rewrite;
+            $cursor['position'] = $rewrite['position'];
+            if ( $rewrite['done'] ) $cursor['phase'] = 'cleanup';
+            return [ 'processed' => 0, 'cursor' => $cursor, 'done' => false, 'errors' => [], 'phase' => $cursor['phase'] ];
+        }
+
+        $deadline = microtime( true ) + self::time_budget();
+        $client = self::server_client( $cursor['destination'] );
+        $verifying = $cursor['phase'] === 'verifying';
+        $paths = $verifying ? self::server_folder_files( $cursor['folder'] ) : array_keys( $cursor['files'] );
+        $fs = new ISXM_File_Manager();
+        $skipped = [];
+        $processed = 0;
+        foreach ( $paths as $relative ) {
+            if ( $verifying && strcmp( $relative, $cursor['after'] ) <= 0 ) continue;
+            if ( microtime( true ) >= $deadline || ISXM_Job::signal( 'clean_server_local' ) !== '' ) {
+                return [ 'processed' => $processed, 'cursor' => $cursor, 'done' => false, 'errors' => $skipped, 'phase' => $cursor['phase'] ];
+            }
+            $local = ABSPATH . $relative;
+            $resolved = $fs->resolve( $relative );
+            $canonical = trailingslashit( (string) realpath( ABSPATH ) ) . $relative;
+            $changeable = $resolved === $canonical && ! is_link( $local ) && $fs->changeable( $resolved ) === true;
+            if ( $verifying ) {
+                $cursor['after'] = $relative;
+                $verified = $changeable ? self::verify_server_copy( $client, $relative ) : null;
+                if ( $verified ) {
+                    $cursor['files'][ $relative ] = $verified;
+                    continue;
+                }
+            } else {
+                $verified = $cursor['files'][ $relative ];
+                unset( $cursor['files'][ $relative ] );
+                $record = self::cloud_only()[ $relative ] ?? [];
+                $already_deleted = ! file_exists( $local ) && ( $record['cleanup_run'] ?? '' ) === $run_id;
+                $same_copy = $changeable && ( $verified['etag'] !== '' || self::verify_server_copy( $client, $relative ) === $verified );
+                if ( $already_deleted || ( $same_copy && self::drop_local_copy( $relative, $client, $verified + $cursor['destination'] + [ 'cleanup_run' => $run_id ] ) ) ) {
+                    self::manifest_merge( [ $relative => $verified['mtime'] ] );
+                    $cursor['deleted']++;
+                    $cursor['bytes'] += $verified['size'];
+                    $processed++;
+                    continue;
+                }
+            }
+            $processed++;
+            $skipped[] = sprintf( __( 'Kept on the server because a matching bucket copy or a safe local path could not be confirmed: %s', 'cargo' ), $relative );
+        }
+        $done = ! $cursor['files'];
+        if ( ! $done ) $cursor['phase'] = $cursor['rewrite'] ? 'rewriting' : 'cleanup';
+        return [ 'processed' => $processed, 'cursor' => $cursor, 'done' => $done, 'errors' => $skipped, 'phase' => $done ? '' : $cursor['phase'] ];
     }
 
     /**

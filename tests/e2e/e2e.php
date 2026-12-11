@@ -237,6 +237,37 @@ switch ( $stage ) {
 		$finish();
 		break;
 
+	case 'start_folder_cleanup':
+		$dir = 'download/Spec Sheets/';
+		$file = $dir . 'model.txt';
+		wp_mkdir_p( ABSPATH . $dir );
+		file_put_contents( ABSPATH . $file, 'model specs' );
+		file_put_contents( ABSPATH . $dir . 'local-only.txt', 'local only' );
+		e2e_settings( array( 'offload_server_folders' => 'download/', 'remove_local' => false, 'persist_urls' => true, 'deliver_enabled' => false ) );
+		$client = new ISXM_Client();
+		$check( 'seeded a verified server-folder object on S3', ! is_wp_error( $client->put_object( $file, ABSPATH . $file, 'text/plain' ) ) );
+		$local_url = home_url( '/download/Spec%20Sheets/model.txt' );
+		$post = wp_insert_post( array( 'post_title' => 'Folder cleanup', 'post_status' => 'publish', 'post_content' => $local_url ) );
+		file_put_contents( "$work/folder-cleanup-post", (string) $post );
+		$result = ISXM_Background::start_job( 'clean_server_local', false, 'cli', $dir );
+		$check( 'started the scoped job while automatic local removal is off', isset( $result['payload'] ), $result['error'] ?? '' );
+		$finish();
+		break;
+
+	case 'folder_cleanup_done':
+		$dir = 'download/Spec Sheets/';
+		$file = $dir . 'model.txt';
+		$job = ISXM_Job::get( 'clean_server_local' );
+		$check( 'cleanup finished with one removal and one skip', $job && $job->state === ISXM_Job::STATE_DONE
+			&& $job->cursor['deleted'] === 1 && $job->cursor['bytes'] === strlen( 'model specs' ) && $job->error_count === 1 );
+		$check( 'matching file is gone and the unmatched local file stays', ! file_exists( ABSPATH . $file ) && is_file( ABSPATH . $dir . 'local-only.txt' ) );
+		$check( 'the bucket still holds the file', in_array( $file, e2e_keys( new ISXM_Client(), $dir ), true ) );
+		$post = (int) file_get_contents( "$work/folder-cleanup-post" );
+		$check( 'the database links to the retained bucket copy', get_post_field( 'post_content', $post ) === ISXM_Settings::public_base_url() . '/download/Spec%20Sheets/model.txt' );
+		$check( 'File Manager can list the removed server file', count( ISXM_Tools::cloud_rows( rtrim( $dir, '/' ) ) ) === 1 );
+		$finish();
+		break;
+
 	case 'migrated':
 		$ids  = json_decode( file_get_contents( "$work/ids.json" ), true );
 		$dest = new ISXM_Client( ISXM_Connections::get( 'minio' ) );

@@ -517,7 +517,8 @@ class ISXM_Background {
         $tool   = $this->requested_tool();
         $resume = ! empty( $_POST['resume'] );
 
-        $result = self::start_job( $tool, $resume );
+        $folder = isset( $_POST['folder'] ) && is_string( $_POST['folder'] ) ? wp_unslash( $_POST['folder'] ) : '';
+        $result = self::start_job( $tool, $resume, null, $folder );
 
         if ( isset( $result['error'] ) ) {
             wp_send_json_error( [ 'message' => $result['error'] ] );
@@ -535,7 +536,7 @@ class ISXM_Background {
      * @param bool   $resume Continue the existing cursor instead of restarting.
      * @return array{error?:string,payload?:array}
      */
-    public static function start_job( $tool, $resume = false, $runner = null ) {
+    public static function start_job( $tool, $resume = false, $runner = null, $folder = '' ) {
         if ( ! ISXM_Tools::is_known_tool( $tool ) ) {
             return [ 'error' => __( 'Unknown tool', 'cargo' ) ];
         }
@@ -551,7 +552,7 @@ class ISXM_Background {
         // Note: the lock is released before the caller responds, never in a
         // finally — wp_send_json_*() calls die(), which skips finally blocks.
         // A crash between here and the release is covered by the lock's TTL.
-        $result = self::start_locked( $tool, $resume, $runner );
+        $result = self::start_locked( $tool, $resume, $runner, $folder );
         self::release( self::START_LOCK );
 
         return $result;
@@ -567,7 +568,7 @@ class ISXM_Background {
      * @param bool   $resume
      * @return array{error?:string,payload?:array}
      */
-    private static function start_locked( $tool, $resume, $runner ) {
+    private static function start_locked( $tool, $resume, $runner, $folder ) {
         // A stop asked for on a run nobody is driving would otherwise still
         // be pending here and make the slot look occupied.
         self::apply_orphaned_signals();
@@ -589,6 +590,9 @@ class ISXM_Background {
             $running->finish( ISXM_Job::STATE_PAUSED, __( 'Stopped automatically because it stopped responding', 'cargo' ) );
         }
 
+        if ( $tool === 'clean_server_local' && ! ISXM_Tools::can_manage_server_folders() ) {
+            return [ 'error' => __( 'Only a network administrator can choose server folders on a multisite network', 'cargo' ) ];
+        }
         $precheck = ISXM_Tools::precheck_tool( $tool );
         if ( is_wp_error( $precheck ) ) {
             return [ 'error' => $precheck->get_error_message() ];
@@ -622,6 +626,10 @@ class ISXM_Background {
             $previous->batch_rates = [];
             $previous->save();
             $job = $previous;
+        } elseif ( $tool === 'clean_server_local' ) {
+            $cursor = ISXM_Tools::server_cleanup_cursor( $folder );
+            if ( is_wp_error( $cursor ) ) return [ 'error' => $cursor->get_error_message() ];
+            $job = ISXM_Job::start( $tool, count( ISXM_Tools::server_folder_files( $cursor['folder'] ) ), $cursor );
         } else {
             $total = ISXM_Tools::tool_total( $tool );
             $job   = ISXM_Job::start( $tool, $total );

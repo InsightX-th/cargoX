@@ -118,6 +118,11 @@ stage remove
 echo "== orphan cleanup safety"
 stage orphans
 
+echo "== manual server-folder cleanup"
+stage start_folder_cleanup
+wp isxm job run
+stage folder_cleanup_done
+
 echo "== migrate to another bucket (dashboard job path: wp isxm job start/run)"
 wp eval "ISXM_Settings::save( array_merge( ISXM_Settings::all(), array( 'provider' => 'minio', 'source_provider' => 'custom', 'source_prefix' => 'wp-content/uploads/', 'source_use_year_month' => true ) ) );"
 # The job framework is what the dashboard button drives (run_migrate_batch);

@@ -138,6 +138,11 @@ class ISXM_Admin {
                 'clearedChunked' => __( 'Part cleared — the rest continues in the background', 'cargo' ),
                 'clearFailed'   => __( 'Could not clear the migration data', 'cargo' ),
                 'confirmCleanLocal' => __( "Delete the server copies of media already in the bucket?\n\nOnly files confirmed in the bucket are deleted; pages keep loading them from the bucket. Keep a backup first", 'cargo' ),
+                'confirmCleanServer' => __( "Delete the verified server copies in %s, including its subfolders?\n\nThe copies on the bucket are kept.", 'cargo' ),
+                'chooseCleanupFolder' => __( 'Choose a folder within the server folders configured for offload.', 'cargo' ),
+                'serverCleanupResult' => __( '%1$s · %2$s server copies deleted · %3$s freed · %4$s skipped', 'cargo' ),
+                'serverCleanupVerifying' => __( 'Checking bucket copies…', 'cargo' ),
+                'serverCleanupRemoving' => __( 'Deleting verified server copies…', 'cargo' ),
                 'confirmRemove' => __( "Remove all files from the bucket?\n\nFiles missing from the server will be downloaded back before removal, but always keep a backup first", 'cargo' ),
                 'working'       => __( 'Working…', 'cargo' ),
                 'done'          => __( 'Done ✓', 'cargo' ),
@@ -585,12 +590,14 @@ class ISXM_Admin {
                                 '',
                                 empty( $stats['failed'] )
                             );
-                            // One Delete card; the dropdown picks which copy goes —
-                            // the server's (clean_local) or the bucket's (remove).
+                            $can_folders = ISXM_Tools::can_manage_server_folders();
                             $delete_modes = [
                                 'clean_local' => [ __( 'Delete server copies already in the bucket', 'cargo' ), __( 'Free disk space: delete the server copy of each media file that is confirmed to be in the bucket. Files missing from the bucket and other plugins\' folders are not touched', 'cargo' ), __( 'Delete Server Copies', 'cargo' ) ],
                                 'remove'      => [ __( 'Remove all files from the bucket', 'cargo' ), __( 'Delete all media files from the bucket. Files missing from the server are downloaded first', 'cargo' ), __( 'Remove from Bucket', 'cargo' ) ],
                             ];
+                            if ( $can_folders ) {
+                                $delete_modes['clean_server_local'] = [ __( 'Delete server copies from a folder', 'cargo' ), __( 'Choose an offload folder or one of its subfolders. The bucket copy is verified before each server copy is deleted.', 'cargo' ), __( 'Delete Folder Copies', 'cargo' ) ];
+                            }
                             ob_start();
                             ?>
                             <div class="isxs-field">
@@ -601,6 +608,14 @@ class ISXM_Admin {
                                     <?php endforeach; ?>
                                 </select>
                             </div>
+                            <?php if ( $can_folders ) : ?>
+                                <div id="isxs-cleanup-folder-field" class="isxs-field isxs-folder-field" hidden>
+                                    <label for="isxs-cleanup-folder-type"><?php esc_html_e( 'Folder to clean up', 'cargo' ); ?></label>
+                                    <input type="hidden" id="isxs-cleanup-folder" value="">
+                                    <?php $this->folder_picker_markup( 'isxs-cleanup-folder-type' ); ?>
+                                </div>
+                                <p class="isxs-server-cleanup-result" hidden></p>
+                            <?php endif; ?>
                             <?php
                             $delete_fields = ob_get_clean();
                             $this->tool_card( 'clean_local', __( 'Delete files', 'cargo' ), $delete_modes['clean_local'][1], $delete_modes['clean_local'][2], 'danger', false, $delete_fields );

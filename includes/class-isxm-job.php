@@ -92,7 +92,7 @@ class ISXM_Job {
     public $run_id;
     /** @var string One of the STATE_* constants. */
     public $state;
-    /** @var int|string Resume cursor — attachment ID, or migrate's opaque token. */
+    /** @var int|string|array Checkpoint for the next batch. */
     public $cursor;
     /** @var int Items processed across every batch of this run. */
     public $processed;
@@ -168,7 +168,7 @@ class ISXM_Job {
      *
      * @param string     $tool  Tool slug.
      * @param int        $total Denominator (0 when unknown yet).
-     * @param int|string $cursor Starting cursor — 0/'' unless resuming.
+     * @param int|string|array $cursor Starting cursor.
      * @return ISXM_Job
      */
     public static function start( $tool, $total = 0, $cursor = 0 ) {
@@ -470,6 +470,11 @@ class ISXM_Job {
             'percent'         => $percent,
             'errors'          => $this->errors,
             'error_count'     => $this->error_count,
+            'server_cleanup'  => $this->tool === 'clean_server_local' && is_array( $this->cursor ) ? [
+                'folder'  => $this->cursor['folder'],
+                'deleted' => $this->cursor['deleted'],
+                'bytes'   => size_format( $this->cursor['bytes'], 2 ) ?: '0 B',
+            ] : null,
             'message'         => $this->message,
             'stalled'         => $this->is_stalled(),
             'resumable'       => $this->is_resumable(),

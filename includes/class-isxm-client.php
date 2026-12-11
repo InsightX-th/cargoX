@@ -281,6 +281,7 @@ class ISXM_Client {
             'exists'   => true,
             'size'     => (int) wp_remote_retrieve_header( $response, 'content-length' ),
             'modified' => (string) wp_remote_retrieve_header( $response, 'last-modified' ),
+            'etag'     => (string) wp_remote_retrieve_header( $response, 'etag' ),
         ];
     }
 
