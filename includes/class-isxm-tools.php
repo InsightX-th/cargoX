@@ -1460,7 +1460,7 @@ class ISXM_Tools {
      *
      * @return bool Whether the server copy was removed.
      */
-    public static function drop_local_copy( $relative, ?ISXM_Client $client = null, array $info = [] ) {
+    public static function drop_local_copy( $relative, ?ISXM_Client $client = null, array $info = [], ?array $head = null ) {
         $relative = ltrim( (string) $relative, '/' );
         $local    = ABSPATH . $relative;
         clearstatcache( true, $local );
@@ -1471,10 +1471,14 @@ class ISXM_Tools {
         $mtime = (int) filemtime( $local );
         if ( ( $info['mtime'] ?? $mtime ) !== $mtime || ( $info['size'] ?? $size ) !== $size ) return false;
         $destination = self::server_destination( $info ?: ISXM_Settings::all() );
-        $head  = ( $client ?? new ISXM_Client() )->head_object( $relative );
+        // $head: what a listing the caller just made says (saves a HEAD per file).
+        $head  = $head ?? ( $client ?? new ISXM_Client() )->head_object( $relative );
         if ( is_wp_error( $head ) || empty( $head['exists'] ) || (int) $head['size'] !== $size ) return false;
-        if ( ! empty( $info['etag'] ) && $head['etag'] !== $info['etag'] ) return false;
+        $etag  = self::plain_etag( $info['etag'] ?? '' );
+        if ( $etag !== '' && self::plain_etag( $head['etag'] ?? '' ) !== $etag ) return false;
         if ( isset( $info['sha256'] ) && @hash_file( 'sha256', $local ) !== $info['sha256'] ) return false;
+        // An MD5 ETag with no sha256: the local bytes must still be those bytes.
+        if ( ! isset( $info['sha256'] ) && preg_match( '/^[0-9a-f]{32}$/i', $etag ) && @md5_file( $local ) !== strtolower( $etag ) ) return false;
         clearstatcache( true, $local );
         if ( realpath( $local ) !== $canonical || @filemtime( $local ) !== $mtime || @filesize( $local ) !== $size ) return false;
         $record = [ 'size' => $size, 'mtime' => $mtime ] + $destination;
@@ -4117,46 +4121,103 @@ class ISXM_Tools {
         $deadline = microtime( true ) + self::time_budget();
         $client = self::server_client( $cursor['destination'] );
         $verifying = $cursor['phase'] === 'verifying';
-        $paths = $verifying ? self::server_folder_files( $cursor['folder'] ) : array_keys( $cursor['files'] );
+        // Both phases walk keys in byte order, the order ListObjectsV2 uses:
+        // one listing page (1,000 keys with size and ETag) answers for every
+        // file up to its last key, instead of a HEAD (and, before 1.1.17, a
+        // full download) per file.
+        $mark  = $verifying ? 'after' : 'clean_after';
+        $after = (string) ( $cursor[ $mark ] ?? '' );
+        $paths = array_values( array_filter( $verifying ? self::server_folder_files( $cursor['folder'] ) : array_keys( $cursor['files'] ),
+            function ( $p ) use ( $after ) { return strcmp( $p, $after ) > 0; } ) );
+        usort( $paths, 'strcmp' );
         $fs = new ISXM_File_Manager();
         $skipped = [];
         $processed = 0;
-        foreach ( $paths as $relative ) {
-            if ( $verifying && strcmp( $relative, $cursor['after'] ) <= 0 ) continue;
-            if ( microtime( true ) >= $deadline || ISXM_Job::signal( 'clean_server_local' ) !== '' ) {
+        $list_after = $after;
+        $i = 0;
+        $out_of_time = function () use ( $deadline ) {
+            return microtime( true ) >= $deadline || ISXM_Job::signal( 'clean_server_local' ) !== '';
+        };
+        while ( $i < count( $paths ) ) {
+            if ( $out_of_time() ) {
                 return [ 'processed' => $processed, 'cursor' => $cursor, 'done' => false, 'errors' => $skipped, 'phase' => $cursor['phase'] ];
             }
-            $local = ABSPATH . $relative;
-            $resolved = $fs->resolve( $relative );
-            $canonical = trailingslashit( (string) realpath( ABSPATH ) ) . $relative;
-            $changeable = $resolved === $canonical && ! is_link( $local ) && $fs->changeable( $resolved ) === true;
-            if ( $verifying ) {
-                $cursor['after'] = $relative;
-                $verified = $changeable ? self::verify_server_copy( $client, $relative ) : null;
-                if ( $verified ) {
-                    $cursor['files'][ $relative ] = $verified;
-                    continue;
+            $page = $client->list_objects_keys_page( '', 1000, $cursor['folder'], $list_after );
+            if ( is_wp_error( $page ) ) return $page;
+            // A full page covers keys up to its last one; a short page covers the rest.
+            $last = $page['next_token'] !== '' && $page['keys'] ? end( $page['keys'] ) : null;
+            for ( ; $i < count( $paths ) && ( $last === null || strcmp( $paths[ $i ], $last ) <= 0 ); $i++ ) {
+                $relative = $paths[ $i ];
+                if ( $out_of_time() ) {
+                    return [ 'processed' => $processed, 'cursor' => $cursor, 'done' => false, 'errors' => $skipped, 'phase' => $cursor['phase'] ];
                 }
-            } else {
-                $verified = $cursor['files'][ $relative ];
-                unset( $cursor['files'][ $relative ] );
-                $record = self::cloud_only()[ $relative ] ?? [];
-                $already_deleted = ! file_exists( $local ) && ( $record['cleanup_run'] ?? '' ) === $run_id;
-                $same_copy = $changeable && ( $verified['etag'] !== '' || self::verify_server_copy( $client, $relative ) === $verified );
-                if ( $already_deleted || ( $same_copy && self::drop_local_copy( $relative, $client, $verified + $cursor['destination'] + [ 'cleanup_run' => $run_id ] ) ) ) {
-                    self::manifest_merge( [ $relative => $verified['mtime'] ] );
-                    $cursor['deleted']++;
-                    $cursor['bytes'] += $verified['size'];
-                    $processed++;
-                    continue;
+                $local = ABSPATH . $relative;
+                $resolved = $fs->resolve( $relative );
+                $canonical = trailingslashit( (string) realpath( ABSPATH ) ) . $relative;
+                $changeable = $resolved === $canonical && ! is_link( $local ) && $fs->changeable( $resolved ) === true;
+                $head = isset( $page['sizes'][ $relative ] )
+                    ? [ 'exists' => true, 'size' => (int) $page['sizes'][ $relative ], 'etag' => self::plain_etag( $page['etags'][ $relative ] ?? '' ) ]
+                    : [ 'exists' => false ];
+                $cursor[ $mark ] = $relative;
+                if ( $verifying ) {
+                    $processed++; // every file looked at moves the bar
+                    $verified = $changeable ? self::verify_listed_copy( $client, $relative, $head ) : null;
+                    if ( $verified ) {
+                        $cursor['files'][ $relative ] = $verified;
+                        continue;
+                    }
+                } else {
+                    $verified = $cursor['files'][ $relative ];
+                    unset( $cursor['files'][ $relative ] );
+                    $record = self::cloud_only()[ $relative ] ?? [];
+                    $already_deleted = ! file_exists( $local ) && ( $record['cleanup_run'] ?? '' ) === $run_id;
+                    $etag = self::plain_etag( $verified['etag'] ?? '' );
+                    $same_copy = $changeable && ( $etag !== ''
+                        ? ! empty( $head['exists'] ) && $head['size'] === (int) $verified['size'] && $head['etag'] === $etag
+                        : self::verify_server_copy( $client, $relative ) === $verified );
+                    if ( $already_deleted || ( $same_copy && self::drop_local_copy( $relative, $client, $verified + $cursor['destination'] + [ 'cleanup_run' => $run_id ], $etag !== '' ? $head : null ) ) ) {
+                        self::manifest_merge( [ $relative => $verified['mtime'] ] );
+                        $cursor['deleted']++;
+                        $cursor['bytes'] += $verified['size'];
+                        continue;
+                    }
                 }
+                $skipped[] = sprintf( __( 'Kept on the server because a matching bucket copy or a safe local path could not be confirmed: %s', 'cargo' ), $relative );
             }
-            $processed++;
-            $skipped[] = sprintf( __( 'Kept on the server because a matching bucket copy or a safe local path could not be confirmed: %s', 'cargo' ), $relative );
+            if ( $last === null ) break;
+            $list_after = $last;
         }
-        $done = ! $cursor['files'];
-        if ( ! $done ) $cursor['phase'] = $cursor['rewrite'] ? 'rewriting' : 'cleanup';
+        if ( $verifying ) {
+            $done = ! $cursor['files'];
+            if ( ! $done ) $cursor['phase'] = $cursor['rewrite'] ? 'rewriting' : 'cleanup';
+        } else {
+            $done = ! $cursor['files'];
+        }
         return [ 'processed' => $processed, 'cursor' => $cursor, 'done' => $done, 'errors' => $skipped, 'phase' => $done ? '' : $cursor['phase'] ];
+    }
+
+    /** ETag without the quotes S3 puts around it. */
+    private static function plain_etag( $etag ) {
+        return trim( (string) $etag, "\" \t" );
+    }
+
+    /**
+     * Verifying a server copy against its listing entry: same size, and
+     * the ETag — the MD5 of the bytes for an object sent in one PUT, as
+     * this plugin always sends them — equals the local file's MD5. Any
+     * other ETag (multipart "…-N", encryption) falls back to downloading
+     * the object and comparing bytes.
+     *
+     * @return array|null {size, mtime, etag} when the bucket holds these exact bytes.
+     */
+    private static function verify_listed_copy( ISXM_Client $client, $relative, array $head ) {
+        $local = ABSPATH . $relative;
+        clearstatcache( true, $local );
+        $size  = @filesize( $local );
+        $mtime = @filemtime( $local );
+        if ( $size === false || $mtime === false || empty( $head['exists'] ) || $head['size'] !== $size ) return null;
+        if ( ! preg_match( '/^[0-9a-f]{32}$/i', $head['etag'] ) ) return self::verify_server_copy( $client, $relative );
+        return @md5_file( $local ) === strtolower( $head['etag'] ) ? [ 'size' => $size, 'mtime' => $mtime, 'etag' => strtolower( $head['etag'] ) ] : null;
     }
 
     /**

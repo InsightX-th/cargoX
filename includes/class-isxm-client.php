@@ -546,12 +546,17 @@ class ISXM_Client {
      *                                   ('' = whole bucket). One prefixed page is
      *                                   how an attachment's own objects are
      *                                   checked without listing the whole bucket.
-     * @return array{keys:string[],next_token:string,modified:array<string,int>}|WP_Error
+     * @param string $start_after        List keys after this one (sorted like
+     *                                   strcmp); ignored with a continuation token.
+     * @return array{keys:string[],next_token:string,modified:array<string,int>,sizes:array<string,int>,etags:array<string,string>}|WP_Error
      */
-    public function list_objects_keys_page( $continuation_token = '', $max_keys = 1000, $prefix = '' ) {
+    public function list_objects_keys_page( $continuation_token = '', $max_keys = 1000, $prefix = '', $start_after = '' ) {
         $query = [ 'list-type' => '2', 'max-keys' => (string) $max_keys ];
         if ( $prefix !== '' ) {
             $query['prefix'] = $prefix;
+        }
+        if ( $start_after !== '' && $continuation_token === '' ) {
+            $query['start-after'] = $start_after;
         }
         if ( $continuation_token !== '' ) {
             $query['continuation-token'] = $continuation_token;
@@ -570,10 +575,14 @@ class ISXM_Client {
         // comes back as the real "a&b.jpg" without a manual unescape step.
         $keys     = [];
         $modified = []; // key => unix time, when the listing says
+        $sizes    = []; // key => bytes
+        $etags    = []; // key => ETag as sent (quoted)
         foreach ( $xml->Contents as $object ) {
             $key = (string) $object->Key;
             if ( $key !== '' ) {
                 $keys[] = $key;
+                $sizes[ $key ] = (int) $object->Size;
+                $etags[ $key ] = (string) $object->ETag;
                 $time   = strtotime( (string) $object->LastModified );
                 if ( $time !== false ) {
                     $modified[ $key ] = $time;
@@ -586,7 +595,7 @@ class ISXM_Client {
             return $next_token;
         }
 
-        return [ 'keys' => $keys, 'next_token' => $next_token, 'modified' => $modified ];
+        return [ 'keys' => $keys, 'next_token' => $next_token, 'modified' => $modified, 'sizes' => $sizes, 'etags' => $etags ];
     }
 
     /**

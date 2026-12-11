@@ -34,6 +34,31 @@ function cloud_http( $url, $args ) {
     return [ 'response' => [ 'code' => $method === 'DELETE' ? 204 : 200 ], 'headers' => [], 'body' => '' ];
 }
 
+/**
+ * ListObjectsV2 for an in-memory bucket ('/media/<key>' => bytes): keys
+ * in byte order, prefix, start-after and max-keys like S3. $etags
+ * overrides a key's ETag (e.g. a multipart "…-2").
+ */
+function fake_list_response( array $objects, $url, array $etags = [] ) {
+    parse_str( (string) parse_url( $url, PHP_URL_QUERY ), $q );
+    $prefix = $q['prefix'] ?? '';
+    $after  = $q['start-after'] ?? '';
+    $max    = (int) ( $q['max-keys'] ?? 1000 );
+    $keys   = [];
+    foreach ( $objects as $path => $bytes ) {
+        $key = substr( $path, strlen( '/media/' ) );
+        if ( strpos( $key, $prefix ) === 0 && strcmp( $key, $after ) > 0 ) $keys[ $key ] = $bytes;
+    }
+    uksort( $keys, 'strcmp' );
+    $more = count( $keys ) > $max;
+    $xml  = '<?xml version="1.0"?><ListBucketResult><IsTruncated>' . ( $more ? 'true' : 'false' ) . '</IsTruncated>';
+    foreach ( array_slice( $keys, 0, $max, true ) as $key => $bytes ) {
+        $xml .= '<Contents><Key>' . htmlspecialchars( (string) $key, ENT_XML1 ) . '</Key><Size>' . strlen( $bytes ) . '</Size><ETag>&quot;' . ( $etags[ $key ] ?? md5( $bytes ) ) . '&quot;</ETag></Contents>';
+    }
+    if ( $more ) $xml .= '<NextContinuationToken>next</NextContinuationToken>';
+    return [ 'response' => [ 'code' => 200 ], 'headers' => [], 'body' => $xml . '</ListBucketResult>' ];
+}
+
 function cloud_fixture( array $settings = [] ) {
     global $port, $folder, $log;
     file_put_contents( $log, '' ); // a fresh bucket for every case
@@ -250,9 +275,11 @@ foreach ( [ $missing, $late, $neighbor ] as $path ) file_put_contents( ABSPATH .
 $objects = [ '/media/' . $first => 'pdf-a5x', '/media/' . $second => 'wrong!!',
     '/media/' . $late => 'verified', '/media/' . $neighbor => 'verified' ];
 $remote_methods = [];
-$GLOBALS['isxm_t']['http_provider'] = static function ( $url, $args ) use ( &$objects, &$remote_methods ) {
+$listings = 0;
+$GLOBALS['isxm_t']['http_provider'] = static function ( $url, $args ) use ( &$objects, &$remote_methods, &$listings ) {
     $key = rawurldecode( (string) parse_url( $url, PHP_URL_PATH ) );
     $method = $args['method'] ?? 'GET';
+    if ( strpos( $url, 'list-type=2' ) !== false ) { $listings++; return fake_list_response( $objects, $url ); }
     $remote_methods[] = $method;
     if ( ! isset( $objects[ $key ] ) ) return [ 'response' => [ 'code' => 404 ], 'headers' => [], 'body' => '' ];
     $content = $objects[ $key ];
@@ -298,6 +325,57 @@ $replayed = ISXM_Tools::execute_batch( $job->tool, $cleanup_checkpoint );
 t( 'Replaying cleanup from before the unlink recovers the deletion count', $replayed['done'] && $replayed['cursor']['deleted'] === 1 );
 cloud_fixture( [ 'deliver_enabled' => false, 'persist_urls' => false, 'remove_local' => false ] );
 t( 'Manual cleanup requires a URL delivery mode', is_wp_error( ISXM_Tools::precheck_tool( 'clean_server_local' ) ) );
+
+group( 'Manual cleanup verifies from listings, not downloads' );
+cloud_fixture( [ 'deliver_enabled' => true, 'persist_urls' => false, 'remove_local' => false ] );
+$big = 'download/Big/';
+@mkdir( ABSPATH . $big, 0777, true );
+$objects = [];
+for ( $n = 1; $n <= 2300; $n++ ) {
+    $path = $big . sprintf( 'f%04d.pdf', $n );
+    file_put_contents( ABSPATH . $path, "pdf-$n" );
+    $objects[ '/media/' . $path ] = "pdf-$n";
+}
+$same_size = $big . 'f0500.pdf';
+$objects[ '/media/' . $same_size ] = 'pdf-5x0';   // same size, other bytes
+$multipart = $big . 'f1000.pdf';                 // ETag that is not an MD5
+$vanishes  = $big . 'f2000.pdf';                 // gone before the cleanup phase
+$calls = [];
+$GLOBALS['isxm_t']['http_provider'] = static function ( $url, $args ) use ( &$objects, &$calls, $multipart ) {
+    $method = $args['method'] ?? 'GET';
+    if ( strpos( $url, 'list-type=2' ) !== false ) { $calls[] = 'LIST'; return fake_list_response( $objects, $url, [ $multipart => md5( 'x' ) . '-2' ] ); }
+    $calls[] = $method;
+    $key = rawurldecode( (string) parse_url( $url, PHP_URL_PATH ) );
+    if ( ! isset( $objects[ $key ] ) ) return [ 'response' => [ 'code' => 404 ], 'headers' => [], 'body' => '' ];
+    if ( $method === 'GET' && isset( $args['filename'] ) ) file_put_contents( $args['filename'], $objects[ $key ] );
+    return [ 'response' => [ 'code' => 200 ], 'headers' => [ 'content-length' => (string) strlen( $objects[ $key ] ), 'etag' => '"' . md5( 'x' ) . '-2"' ], 'body' => '' ];
+};
+$job = ISXM_Job::start( 'clean_server_local', 2300, ISXM_Tools::server_cleanup_cursor( $big ) );
+$verified_seen = 0;
+for ( $round = 0; $round < 50 && $job->cursor['phase'] === 'verifying'; $round++ ) {
+    $batch = ISXM_Tools::execute_batch( $job->tool, $job->cursor );
+    if ( is_wp_error( $batch ) ) break;
+    $verified_seen += $batch['processed'];
+    $job->record_batch( $batch['processed'], $batch['cursor'], $batch['errors'] );
+}
+t( 'L1 every file is counted while verifying, so the bar moves', $verified_seen === 2300, (string) $verified_seen );
+t( 'L2 2,300 files are verified with 3 listing pages and no per-file request but the multipart one',
+    count( array_keys( $calls, 'LIST', true ) ) === 3 && count( array_keys( $calls, 'GET', true ) ) === 1 && count( array_keys( $calls, 'HEAD', true ) ) === 2, json_encode( array_count_values( $calls ) ) );
+t( 'L3 same size but other bytes is not approved; the multipart one is, by its bytes',
+    ! isset( $job->cursor['files'][ $same_size ] ) && isset( $job->cursor['files'][ $multipart ] ) && count( $job->cursor['files'] ) === 2299 );
+unset( $objects[ '/media/' . $vanishes ] );
+$calls = [];
+for ( $round = 0; $round < 50; $round++ ) {
+    $batch = ISXM_Tools::execute_batch( $job->tool, $job->cursor );
+    if ( is_wp_error( $batch ) ) break;
+    $job->record_batch( $batch['processed'], $batch['cursor'], $batch['errors'] );
+    if ( ! empty( $batch['done'] ) ) break;
+}
+$left = array_values( array_filter( glob( ABSPATH . $big . '*.pdf' ), 'is_file' ) );
+t( 'L4 the cleanup lists again instead of a HEAD per file', count( array_keys( $calls, 'HEAD', true ) ) === 0 && count( array_keys( $calls, 'LIST', true ) ) === 3, json_encode( array_count_values( $calls ) ) );
+t( 'L5 everything confirmed goes; the mismatch and the vanished object stay', count( $left ) === 2
+    && is_file( ABSPATH . $same_size ) && is_file( ABSPATH . $vanishes ) && $job->cursor['deleted'] === 2298, count( $left ) . ' left, ' . $job->cursor['deleted'] . ' deleted' );
+exec( 'rm -rf ' . escapeshellarg( ABSPATH . $big ) );
 
 function fake_log( $log ) {
     return array_map( function ( $l ) { return json_decode( $l, true ); }, is_file( $log ) ? file( $log ) : [] );
