@@ -85,6 +85,7 @@ class ISXM_Tools {
         add_filter( 'isxfm_file_written', [ __CLASS__, 'auto_compress_pdf' ], 5, 2 );
         add_filter( 'isxfm_file_written', [ __CLASS__, 'offload_server_file' ], 10, 2 );
         add_filter( 'isxfm_file_removed', [ __CLASS__, 'forget_server_file' ], 10, 2 );
+        add_action( 'template_redirect', [ __CLASS__, 'redirect_cloud_only' ] );
         // Sites that already had folders and auto-offload on before this
         // version get their schedule without having to save again.
         add_action( 'admin_init', [ __CLASS__, 'sync_watch_schedule' ] );
@@ -801,6 +802,12 @@ class ISXM_Tools {
         self::manifest_merge( [ $relative => (int) @filemtime( ABSPATH . $relative ) ] );
         /* translators: %s: destination, e.g. "Cloudflare R2 · bucket shop". */
         array_unshift( $notes, sprintf( __( 'Uploaded to %s', 'cargo' ), self::destination_label() ) );
+        if ( self::drop_local_on() && self::drop_local_copy( $relative, $client ) ) {
+            $notes[] = __( 'server copy removed, the file stays on the bucket', 'cargo' );
+        } elseif ( isset( self::cloud_only()[ $relative ] ) ) {
+            // The file is back on this server (uploaded again): not cloud-only any more.
+            self::cloud_only_merge( [], [ $relative ] );
+        }
         return $notes;
     }
 
@@ -823,6 +830,12 @@ class ISXM_Tools {
             return $notes;
         }
         self::manifest_merge( [], [ $relative ] );
+        self::cloud_only_merge( [], [ $relative ] );
+        if ( isset( self::keep_local()[ $relative ] ) ) {
+            $keep = self::keep_local();
+            unset( $keep[ $relative ] );
+            update_option( self::SERVER_KEEP_LOCAL, $keep, false );
+        }
         /* translators: %s: destination. */
         $note = sprintf( __( 'removed from %s', 'cargo' ), self::destination_label() );
         if ( ! in_array( $note, $notes, true ) ) $notes[] = $note;
@@ -901,8 +914,8 @@ class ISXM_Tools {
      * One batch of "Upload server folders": new or changed files go up under
      * their path relative to the WordPress root, then — once every folder
      * is done and persist_urls is on — one pass over the database moves
-     * links to them to the bucket. Local files are kept: nothing in
-     * WordPress manages them.
+     * links to them to the bucket. Local files are kept unless "Remove
+     * Local Media" is on (see drop_local_copy()).
      *
      * Cursors: "<folder index>|<last relative path done>" while uploading,
      * "rewrite|<table>:<after id>" for the final pass.
@@ -931,23 +944,37 @@ class ISXM_Tools {
         $processed = 0; $errors = [];
         $manifest  = self::server_manifest();
         $changed   = [];
+        // With "Remove Local Media" on, every file still on
+        // this server is visited: new/changed ones go up, then the server
+        // copy of each goes once the bucket confirms it.
+        $drop = self::drop_local_on();
 
         while ( $index < count( $folders ) && microtime( true ) - $started < $budget ) {
-            // New or changed files only, after the cursor.
-            $pending = array_values( array_filter( self::server_pending_files( $folders[ $index ], $manifest ), function ( $f ) use ( $after ) {
+            // New or changed files only (all local files when dropping), after the cursor.
+            $files   = $drop ? self::server_folder_files( $folders[ $index ] ) : self::server_pending_files( $folders[ $index ], $manifest );
+            $pending = array_values( array_filter( $files, function ( $f ) use ( $after ) {
                 return $after === '' || strcmp( $f, $after ) > 0;
             } ) );
             foreach ( $pending as $relative ) {
                 if ( microtime( true ) - $started >= $budget || ISXM_Job::signal( 'offload_folders' ) !== '' ) break 2;
-                $type   = wp_check_filetype( wp_basename( $relative ) );
-                $result = $client->put_object( $relative, ABSPATH . $relative, $type['type'] ?: 'application/octet-stream', $acl );
-                if ( is_wp_error( $result ) ) {
-                    $errors[] = $relative . ': ' . $result->get_error_message();
-                } else {
+                $after = $relative;
+                if ( (int) ( $manifest[ $relative ] ?? -1 ) !== (int) @filemtime( ABSPATH . $relative ) ) {
+                    $processed++; // uploads only, matching tool_total()
+                    $type   = wp_check_filetype( wp_basename( $relative ) );
+                    $result = $client->put_object( $relative, ABSPATH . $relative, $type['type'] ?: 'application/octet-stream', $acl );
+                    if ( is_wp_error( $result ) ) {
+                        $errors[] = $relative . ': ' . $result->get_error_message();
+                        continue;
+                    }
                     $manifest[ $relative ] = $changed[ $relative ] = (int) @filemtime( ABSPATH . $relative );
                 }
-                $processed++;
-                $after = $relative;
+                if ( $drop ) {
+                    // Recorded before the server copy goes: a file that is
+                    // neither on disk nor in the manifest would be lost to
+                    // File Manager and the link rewrite.
+                    if ( $changed ) { self::manifest_merge( $changed ); $changed = []; }
+                    self::drop_local_copy( $relative, $client );
+                }
             }
             $index++; $after = '';
         }
@@ -1156,6 +1183,199 @@ class ISXM_Tools {
         } ) );
     }
 
+    /** Server files whose copy here was removed once on the bucket: relative path => {size, mtime}. */
+    const SERVER_CLOUD_ONLY = 'isxs_server_cloud_only';
+    /** Server files brought back with "Bring back to the server": never removed again. */
+    const SERVER_KEEP_LOCAL = 'isxs_server_keep_local';
+
+    /** @return array<string,array{size:int,mtime:int}> */
+    public static function cloud_only() {
+        $list = get_option( self::SERVER_CLOUD_ONLY, [] );
+        return is_array( $list ) ? $list : [];
+    }
+
+    /** Same latest-value merge as manifest_merge(). */
+    public static function cloud_only_merge( array $set, array $unset = [] ) {
+        wp_cache_delete( self::SERVER_CLOUD_ONLY, 'options' );
+        $list = self::cloud_only();
+        foreach ( $unset as $key ) unset( $list[ $key ] );
+        foreach ( $set as $key => $info ) $list[ $key ] = [ 'size' => (int) $info['size'], 'mtime' => (int) $info['mtime'] ];
+        update_option( self::SERVER_CLOUD_ONLY, $list, false );
+        delete_transient( self::SERVER_STATS );
+    }
+
+    /**
+     * Cloud-only files inside folder $dir (any depth) that are not on this
+     * server. "" = the whole site.
+     *
+     * @return string[]
+     */
+    public static function cloud_only_under( $dir ) {
+        $prefix = trim( (string) $dir, '/' );
+        $prefix = $prefix === '' ? '' : $prefix . '/';
+        return array_values( array_filter( array_keys( self::cloud_only() ), function ( $key ) use ( $prefix ) {
+            return strpos( $key, $prefix ) === 0 && ! file_exists( ABSPATH . $key );
+        } ) );
+    }
+
+    /** @return array<string,bool> */
+    public static function keep_local() {
+        $list = get_option( self::SERVER_KEEP_LOCAL, [] );
+        return is_array( $list ) ? $list : [];
+    }
+
+    /**
+     * "Remove Local Media" in effect for server folder files: on, and
+     * links to the removed copies still resolve.
+     */
+    public static function drop_local_on() {
+        return ISXM_Settings::get( 'remove_local' ) && ( ISXM_Settings::get( 'persist_urls' ) || ISXM_Settings::get( 'deliver_enabled' ) );
+    }
+
+    /**
+     * Deletes a server folder file here once the bucket holds the same
+     * number of bytes (asked with HEAD, never assumed), and records it as
+     * cloud-only so File Manager keeps listing it.
+     *
+     * @return bool Whether the server copy was removed.
+     */
+    public static function drop_local_copy( $relative, ?ISXM_Client $client = null ) {
+        $relative = ltrim( (string) $relative, '/' );
+        $local    = ABSPATH . $relative;
+        if ( ! is_file( $local ) || isset( self::keep_local()[ $relative ] ) ) return false;
+        $size  = (int) filesize( $local );
+        $mtime = (int) filemtime( $local );
+        $head  = ( $client ?? new ISXM_Client() )->head_object( $relative );
+        if ( is_wp_error( $head ) || empty( $head['exists'] ) || (int) $head['size'] !== $size ) return false;
+        if ( ! @unlink( $local ) ) return false;
+        self::cloud_only_merge( [ $relative => [ 'size' => $size, 'mtime' => $mtime ] ] );
+        return true;
+    }
+
+    /**
+     * "Bring back to the server" for a cloud-only server folder file:
+     * downloaded to where it was, and kept here from now on.
+     *
+     * @return true|WP_Error
+     */
+    public static function restore_server_file( $relative ) {
+        $relative = ltrim( (string) $relative, '/' );
+        if ( ! isset( self::cloud_only()[ $relative ] ) ) return new WP_Error( 'isxs_not_cloud_only', __( 'This file is not stored on the bucket only.', 'cargo' ) );
+        $local = ABSPATH . $relative;
+        wp_mkdir_p( dirname( $local ) );
+        $got = ( new ISXM_Client() )->get_object_to_file( $relative, $local );
+        if ( is_wp_error( $got ) ) return $got;
+        wp_cache_delete( self::SERVER_KEEP_LOCAL, 'options' );
+        update_option( self::SERVER_KEEP_LOCAL, array_merge( self::keep_local(), [ $relative => true ] ), false );
+        clearstatcache( true, $local );
+        self::manifest_merge( [ $relative => (int) filemtime( $local ) ] );
+        self::cloud_only_merge( [], [ $relative ] );
+        return true;
+    }
+
+    /**
+     * "Bring back to the server" for a Media Library file missing here:
+     * the whole attachment it belongs to comes back (every size).
+     *
+     * @return true|WP_Error
+     */
+    public static function restore_media_file( $relative, $attachment_id ) {
+        $row = self::media_cloud_row( (int) $attachment_id, ltrim( (string) $relative, '/' ) );
+        if ( ! $row ) return new WP_Error( 'isxs_not_cloud_only', __( 'This file is not stored on the bucket only.', 'cargo' ) );
+        return ( new ISXM_Offload() )->download_attachment( (int) $attachment_id );
+    }
+
+    /**
+     * Files File Manager should list although they are not on this server:
+     * cloud-only server folder files and Media Library files whose server
+     * copy was removed. $query '' = direct children of $dir; otherwise
+     * every file below $dir whose name contains $query.
+     *
+     * @return array<int,array> Listing rows: name, path, size, mtime, writable, bucket, cloud (server|media), url[, id].
+     */
+    public static function cloud_rows( $dir, $query = '', $limit = 500 ) {
+        $dir    = trim( (string) $dir, '/' );
+        $prefix = $dir === '' ? '' : $dir . '/';
+        $query  = trim( (string) $query );
+        $match  = function ( $path ) use ( $prefix, $query ) {
+            if ( $prefix !== '' && strpos( $path, $prefix ) !== 0 ) return false;
+            $name = wp_basename( $path );
+            if ( $name === '' || $name[0] === '.' ) return false;
+            return $query === '' ? strpos( substr( $path, strlen( $prefix ) ), '/' ) === false : mb_stripos( $name, $query, 0, 'UTF-8' ) !== false;
+        };
+        $rows = [];
+        $base = ISXM_Settings::public_base_url() . '/';
+        foreach ( self::cloud_only() as $path => $info ) {
+            if ( count( $rows ) >= $limit ) break;
+            if ( ! $match( $path ) || file_exists( ABSPATH . $path ) ) continue;
+            $rows[ $path ] = [ 'name' => wp_basename( $path ), 'path' => $path, 'size' => (int) $info['size'], 'mtime' => (int) $info['mtime'], 'writable' => false,
+                'bucket' => true, 'cloud' => 'server', 'url' => $base . implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) ) ];
+        }
+
+        // Media Library: attachments filed in this folder (or below it, for a search).
+        $uploads = ISXM_Settings::uploads_relative();
+        $inside  = strpos( $prefix, $uploads ) === 0;
+        if ( count( $rows ) < $limit && ( $inside || ( $query !== '' && strpos( $uploads, $prefix ) === 0 ) ) ) {
+            global $wpdb;
+            $sub   = $inside ? substr( $prefix, strlen( $uploads ) ) : '';
+            $where = [ 'meta_value LIKE %s' ]; $args = [ $wpdb->esc_like( $sub ) . '%' ];
+            if ( $query === '' ) { $where[] = 'meta_value NOT LIKE %s'; $args[] = $wpdb->esc_like( $sub ) . '%/%'; }
+            $sql = "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND " . implode( ' AND ', $where ) . ' ORDER BY post_id LIMIT ' . (int) $limit;
+            // ponytail: a name search reads at most $limit attachments of the folder, a SQL match on record file names if that misses too much.
+            foreach ( (array) $wpdb->get_results( $wpdb->prepare( $sql, $args ) ) as $hit ) { // phpcs:ignore WordPress.DB.PreparedSQL -- table name is core's, values are placeholders
+                $folder = $uploads . ( dirname( (string) $hit->meta_value ) === '.' ? '' : dirname( (string) $hit->meta_value ) . '/' );
+                $record = ISXM_Offload::get_record( (int) $hit->post_id );
+                if ( ! ISXM_Offload::has_record( $record ) ) continue;
+                foreach ( $record['files'] as $name ) {
+                    $row = self::media_cloud_row( (int) $hit->post_id, $folder . ISXM_Offload::safe_filename( $name ), $record );
+                    if ( $row && $match( $row['path'] ) && ! isset( $rows[ $row['path'] ] ) && count( $rows ) < $limit ) $rows[ $row['path'] ] = $row;
+                }
+            }
+        }
+        return array_values( $rows );
+    }
+
+    /**
+     * The listing row for one file of an offloaded attachment that is not
+     * on this server, or null when it is not one (wrong folder, not in the
+     * record, or still here).
+     */
+    private static function media_cloud_row( $attachment_id, $relative, $record = null ) {
+        $record   = $record ?? ISXM_Offload::get_record( $attachment_id );
+        $attached = ISXM_Offload::relative_local_path( $attachment_id );
+        $name     = ISXM_Offload::safe_filename( wp_basename( $relative ) );
+        if ( ! ISXM_Offload::has_record( $record ) || $attached === null || $name === '' || ! in_array( $name, $record['files'], true ) ) return null;
+        $dir = dirname( $attached ) === '.' ? '' : dirname( $attached ) . '/';
+        if ( $relative !== ISXM_Settings::uploads_relative() . $dir . $name || file_exists( ABSPATH . $relative ) ) return null;
+        // WordPress 6.0+ keeps each size's byte count in the metadata.
+        $meta  = wp_get_attachment_metadata( $attachment_id );
+        $sizes = [];
+        if ( is_array( $meta ) ) {
+            if ( isset( $meta['file'], $meta['filesize'] ) ) $sizes[ wp_basename( $meta['file'] ) ] = (int) $meta['filesize'];
+            foreach ( (array) ( $meta['sizes'] ?? [] ) as $size ) {
+                if ( isset( $size['file'], $size['filesize'] ) ) $sizes[ $size['file'] ] = (int) $size['filesize'];
+            }
+        }
+        return [ 'name' => $name, 'path' => $relative, 'size' => $sizes[ $name ] ?? 0, 'mtime' => (int) get_post_time( 'U', true, $attachment_id ), 'writable' => false,
+            'bucket' => true, 'cloud' => 'media', 'id' => (int) $attachment_id, 'url' => ISXM_Offload::build_remote_url( $record, $name ) ];
+    }
+
+    /**
+     * An old link to a cloud-only server folder file (one the database
+     * rewrite missed, or typed by hand) lands on the bucket copy instead
+     * of a 404. 302, not 301: a file brought back must be served from here
+     * again without browsers remembering the redirect.
+     */
+    public static function redirect_cloud_only() {
+        if ( ! is_404() ) return;
+        $path = rawurldecode( ltrim( (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ), '/' ) );
+        $home = trim( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ), '/' );
+        if ( $home !== '' && strpos( $path, $home . '/' ) === 0 ) $path = substr( $path, strlen( $home ) + 1 );
+        if ( $path === '' || ! isset( self::cloud_only()[ $path ] ) ) return;
+        wp_redirect( ISXM_Settings::public_base_url() . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) ), 302 );
+        exit;
+    }
+
     /** Whether a PDF falls under the folders chosen on the Shrink PDFs card. */
     private static function pdf_in_selected_folder( $relative ) {
         if ( strtolower( substr( $relative, -4 ) ) !== '.pdf' ) return false;
@@ -1176,11 +1396,13 @@ class ISXM_Tools {
         $cached = get_transient( self::SERVER_STATS );
         if ( is_array( $cached ) ) return $cached;
         $manifest = self::server_manifest();
+        $cloud    = array_keys( self::cloud_only() );
         $stats    = [];
         foreach ( ISXM_Settings::server_folders() as $folder ) {
             $all       = count( self::server_folder_files( $folder ) );
             $remaining = count( self::server_pending_files( $folder, $manifest ) );
-            $stats[]   = [ 'path' => $folder, 'offloaded' => $all - $remaining, 'remaining' => $remaining ];
+            $gone      = count( array_filter( $cloud, function ( $k ) use ( $folder ) { return strpos( $k, $folder ) === 0 && ! file_exists( ABSPATH . $k ); } ) );
+            $stats[]   = [ 'path' => $folder, 'offloaded' => $all - $remaining + $gone, 'remaining' => $remaining ];
         }
         set_transient( self::SERVER_STATS, $stats, 5 * MINUTE_IN_SECONDS );
         return $stats;
@@ -2206,6 +2428,9 @@ class ISXM_Tools {
         if ( $tool === 'compress_pdf' ) return count( self::pdf_pending_files() );
         if ( $tool === 'offload_folders' ) {
             // Files on disk, not attachments: no reason to run the stats queries.
+            // Files to upload only. Server copies left to remove are not
+            // counted: one the bucket cannot confirm would otherwise keep
+            // the total above 0 and restart the hourly watch every hour.
             $manifest = self::server_manifest();
             return array_sum( array_map( function ( $f ) use ( $manifest ) { return count( self::server_pending_files( $f, $manifest ) ); }, ISXM_Settings::server_folders() ) );
         }

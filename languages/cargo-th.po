@@ -2,8 +2,8 @@
 # This file is distributed under the same license as the CargoX plugin.
 msgid ""
 msgstr ""
-"Project-Id-Version: CargoX 1.1.13\n"
-"PO-Revision-Date: 2026-12-09 00:00+0700\n"
+"Project-Id-Version: CargoX 1.1.14\n"
+"PO-Revision-Date: 2026-12-11 00:00+0700\n"
 "Last-Translator: InsightX\n"
 "Language-Team: Thai\n"
 "Language: th\n"
@@ -445,8 +445,8 @@ msgid "Copy media files to storage automatically after upload"
 msgstr "ส่งสำเนาสื่อขึ้น Storage อัตโนมัติเมื่ออัปโหลดเข้าสู่เว็บไซต์"
 
 #: includes/class-isxm-admin.php:285
-msgid "Delete the server copy once a file is confirmed in the bucket, to save disk space. Files are only deleted while “Write permanent URLs to the database” or “Deliver Offloaded Media” is on. Note: image editing plugins need the server copy"
-msgstr "ลบสำเนาบนเซิร์ฟเวอร์หลังตรวจว่ามีไฟล์บน Bucket แล้ว ต้องเปิด “บันทึก URL ถาวรในฐานข้อมูล” หรือ “แสดงสื่อจาก Storage/CDN” ด้วย หากใช้ปลั๊กอินแก้ไขภาพ ควรเก็บสำเนาบนเซิร์ฟเวอร์ไว้"
+msgid "Delete the server copy once a file is confirmed in the bucket, to save disk space: media, and files in the folders chosen on the Offload media card (e.g. download/). File Manager still lists them with a cloud icon and opens them from the bucket. Files are only deleted while “Write permanent URLs to the database” or “Deliver Offloaded Media” is on. Note: image editing plugins need the server copy"
+msgstr "ลบสำเนาบนเซิร์ฟเวอร์หลังตรวจว่ามีไฟล์บน Bucket แล้ว ทั้งสื่อและไฟล์ในโฟลเดอร์ที่เลือกในการ์ด Offload media (เช่น download/) ตัวจัดการไฟล์ยังแสดงชื่อไฟล์พร้อมไอคอนเมฆ และเปิดไฟล์จาก Bucket ได้ ต้องเปิด “บันทึก URL ถาวรในฐานข้อมูล” หรือ “แสดงสื่อจาก Storage/CDN” ด้วย หากใช้ปลั๊กอินแก้ไขภาพ ควรเก็บสำเนาบนเซิร์ฟเวอร์ไว้"
 
 #: includes/class-isxm-admin.php:286
 msgid "Disable intermediate image sizes"
@@ -2554,3 +2554,41 @@ msgstr "ว่าง — ไม่มีข้อมูลงาน Migrate ค�
 #: includes/class-isxm-admin.php
 msgid "Stop clearing"
 msgstr "หยุดล้าง"
+
+
+
+#: includes/class-isxm-tools.php
+msgid "server copy removed, the file stays on the bucket"
+msgstr "ลบสำเนาบนเซิร์ฟเวอร์แล้ว ไฟล์ยังอยู่บน bucket"
+
+#: includes/class-isxm-tools.php
+msgid "This file is not stored on the bucket only."
+msgstr "ไฟล์นี้ไม่ได้อยู่บน bucket อย่างเดียว"
+
+#: includes/class-isxm-file-manager-admin.php
+msgid "This file belongs to a Media Library item. Delete it from the Media Library."
+msgstr "ไฟล์นี้เป็นของรายการในคลังสื่อ ให้ลบจากคลังสื่อแทน"
+
+#: includes/class-isxm-file-manager-admin.php
+msgid "Could not delete."
+msgstr "ลบไม่สำเร็จ"
+
+#: includes/class-isxm-file-manager-admin.php
+msgid "Bring back to the server"
+msgstr "ดึงกลับมาไว้บนเซิร์ฟเวอร์"
+
+#: includes/class-isxm-file-manager-admin.php
+msgid "On the bucket only, not on this server"
+msgstr "อยู่บน bucket อย่างเดียว ไม่มีบนเซิร์ฟเวอร์นี้"
+
+#: includes/class-isxm-file-manager-admin.php
+msgid "Bucket only"
+msgstr "อยู่บน bucket อย่างเดียว"
+
+#: includes/class-isxm-file-manager-admin.php
+msgid "Brought back to the server"
+msgstr "ดึงกลับมาไว้บนเซิร์ฟเวอร์แล้ว"
+
+#: includes/class-isxm-file-manager-admin.php
+msgid "This folder holds files stored on the bucket only. Bring them back to the server first, then rename or move it."
+msgstr "โฟลเดอร์นี้มีไฟล์ที่อยู่บน bucket อย่างเดียว ให้ดึงไฟล์กลับมาไว้บนเซิร์ฟเวอร์ก่อน แล้วค่อยเปลี่ยนชื่อหรือย้าย"

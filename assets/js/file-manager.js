@@ -117,7 +117,11 @@
 
   const folderSvg = '<svg viewBox="0 0 24 24" class="isxs-fm-ico is-dir" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
   const fileSvg = '<svg viewBox="0 0 24 24" class="isxs-fm-ico" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
-  const cloudSvg = '<span class="isxs-fm-cloud" title="' + esc(t.onBucket) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 18H7a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg></span>';
+  const cloudIcon = (title) => '<span class="isxs-fm-cloud" title="' + esc(title) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 18H7a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg></span>';
+  // r.cloud: on the bucket only, the server copy was removed ("server" folder file or "media" Library file).
+  const cloudSvg = (r) => cloudIcon(r.cloud ? t.cloudOnly : t.onBucket);
+  // Deletable from here: anything writable, and bucket-only server folder files.
+  const removable = (r) => r.writable || r.cloud === "server";
 
   // The tree starts at this user's folder ("" = the whole site).
   const rootName = (base) => (base ? base.split("/").pop() : t.root);
@@ -214,7 +218,7 @@
   ];
 
   const isDir = (r) => r.size === undefined;
-  const permText = (r) => (r.writable ? t.readWrite : t.readOnlyShort);
+  const permText = (r) => (r.cloud ? t.cloudShort : r.writable ? t.readWrite : t.readOnlyShort);
   const parentOf = (r) => r.path.slice(0, r.path.length - r.name.length).replace(/\/$/, "");
 
   const sortRows = (rows) => {
@@ -251,9 +255,9 @@
     const body = rows.map((r) => {
       const where = state.search ? '<small class="isxs-fm-where">/' + esc(parentOf(r)) + "</small>" : "";
       const on = state.selected.has(r.path);
-      return '<tr data-path="' + esc(r.path) + '" class="' + (on ? "is-selected" : "") + '">' +
+      return '<tr data-path="' + esc(r.path) + '" class="' + (on ? "is-selected" : "") + (r.cloud ? " is-cloud" : "") + '">' +
         '<td class="isxs-fm-check"><input type="checkbox"' + (on ? " checked" : "") + ' aria-label="' + esc(r.name) + '"></td>' +
-        '<td class="isxs-fm-name"><div>' + (isDir(r) ? folderSvg : fileSvg) + '<span class="isxs-fm-label"><span>' + esc(r.name) + "</span>" + where + "</span>" + (r.bucket ? cloudSvg : "") + "</div></td>" +
+        '<td class="isxs-fm-name"><div>' + (isDir(r) ? folderSvg : fileSvg) + '<span class="isxs-fm-label"><span>' + esc(r.name) + "</span>" + where + "</span>" + (r.bucket ? cloudSvg(r) : "") + "</div></td>" +
         "<td>" + esc(permText(r)) + "</td>" +
         "<td>" + esc(r.mtime ? dateText(r.mtime) : "—") + "</td>" +
         '<td class="is-num isxs-fm-size">' + esc(sizeCell(r)) + "</td>" +
@@ -324,7 +328,7 @@
         mkdir: writable,
         rename: picked.length === 1 && changeable,
         move: changeable,
-        delete: changeable,
+        delete: picked.length > 0 && picked.every(removable),
         download: picked.length === 1 && !isDir(picked[0]),
       }[op];
       $(this).prop("disabled", !ok);
@@ -588,6 +592,8 @@
   /* ---------- toolbar ---------- */
 
   const download = (path) => {
+    const row = rowOf(path);
+    if (row && row.url) return window.open(row.url, "_blank", "noopener");
     window.location.href = cfg.downloadUrl + "&_wpnonce=" + encodeURIComponent(cfg.nonce) + "&path=" + encodeURIComponent(path);
   };
 
@@ -661,7 +667,7 @@
   const previewKind = (name) => Object.keys(PREVIEW).find((k) => PREVIEW[k].includes(extOf(name)));
   const urlOf = (base, path) => base + path.split("/").map(encodeURIComponent).join("/");
   // A file on the bucket is linked there (the CDN domain); anything else on this server.
-  const publicUrl = (row) => urlOf(row.bucket && cfg.bucketUrl ? cfg.bucketUrl : cfg.siteUrl, row.path);
+  const publicUrl = (row) => row.url || urlOf(row.bucket && cfg.bucketUrl ? cfg.bucketUrl : cfg.siteUrl, row.path);
   const fileUrl = (path, inline) =>
     cfg.downloadUrl + "&_wpnonce=" + encodeURIComponent(cfg.nonce) + "&path=" + encodeURIComponent(path) + (inline ? "&inline=1" : "");
 
@@ -671,7 +677,7 @@
   const preview = (row) => {
     const kind = previewKind(row.name);
     if (!kind) return toast(t.noPreview, true);
-    const url = esc(fileUrl(row.path, true));
+    const url = esc(row.url || fileUrl(row.path, true));
     const html = {
       image: '<img class="isxs-fm-preview" src="' + url + '" alt="">',
       frame: '<iframe class="isxs-fm-preview is-frame" src="' + url + '" title="' + esc(row.name) + '"></iframe>',
@@ -693,10 +699,10 @@
         (row.mtime ? line(t.modified, esc(dateText(row.mtime))) : "") +
         line(t.perm, esc(permText(row))) +
         (isDir(row) ? "" : line(t.infoBucket, esc(row.bucket ? t.yes : t.no))) +
-        (row.bucket && cfg.bucketUrl ? line(t.infoUrl, link(urlOf(cfg.bucketUrl, row.path))) : "") +
+        (row.bucket && cfg.bucketUrl ? line(t.infoUrl, link(publicUrl(row))) : "") +
         (row.path ? line(t.infoSiteUrl, link(urlOf(cfg.siteUrl, row.path))) : "") +
         "</table>" +
-        (isDir(row) || !row.path ? "" : '<div class="isxs-fm-check"><button type="button" class="isxs-btn isxs-btn-ghost isxs-fm-check-btn">' + esc(t.checkBucket) + '</button><p class="isxs-fm-check-out"></p></div>'),
+        (isDir(row) || !row.path || row.cloud ? "" : '<div class="isxs-fm-check"><button type="button" class="isxs-btn isxs-btn-ghost isxs-fm-check-btn">' + esc(t.checkBucket) + '</button><p class="isxs-fm-check-out"></p></div>'),
       ok: t.close,
       cancel: null,
       onOpen: ($body) => {
@@ -758,6 +764,11 @@
           })
           .catch((e) => toast(e.message, true));
       case "info": return info(one || currentFolderRow());
+      case "restore":
+        toast(t.menu.restore + "…", false);
+        return api("restore", { path: one.path, id: one.id || 0 })
+          .then(() => { toast(t.restored, false); reloadAfter([], one.path); })
+          .catch((e) => toast(e.message, true));
       case "download": return download(picked[0]);
       case "upload": return $("#isxs-fm-input").trigger("click");
       case "all":
@@ -840,6 +851,7 @@
     all: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="m8 12 3 3 5-6"/>',
     invert: '<path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    restore: '<path d="M18 18H7a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/><path d="M12 10v6"/><path d="m9.5 13.5 2.5 2.5 2.5-2.5"/>',
     compress: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m10.5 11 1.5 2-1.5 2"/><path d="m13.5 11-1.5 2 1.5 2"/>',
   };
   const closeCtx = () => $ctx.prop("hidden", true);
@@ -852,6 +864,8 @@
     const changeable = picked.length > 0 && picked.every((r) => r.writable);
     const single = picked.length === 1 ? picked[0] : null;
     const file = single && !isDir(single);
+    // Bucket-only rows cannot be copied: there is no server file to copy.
+    const local = picked.length > 0 && picked.every((r) => !r.cloud);
     const pasteTarget = row ? (single && isDir(single) && single.writable ? single.path : null) : here ? state.path : null;
     const canPaste = clip && pasteTarget !== null && can(clip.mode === "cut" ? "move" : "upload");
     const groups = row
@@ -859,8 +873,9 @@
           [["open", !!single], ["openTab", !!single], ["download", file && can("download")], ["preview", file && !!previewKind(single.name)],
             // Administrators only (cfg.access is set for them alone).
             ["compress", file && !!cfg.access && extOf(single.name) === "pdf" && single.writable]],
-          [["copy", picked.length && can("upload")], ["cut", changeable && can("move")], ["paste", canPaste], ["duplicate", picked.length && here && can("upload")]],
-          [["rename", single && single.writable && can("rename")], ["delete", changeable && can("delete")], ["empty", single && isDir(single) && single.writable && can("delete")]],
+          [["restore", single && !!single.cloud && can("upload")]],
+          [["copy", local && can("upload")], ["cut", changeable && can("move")], ["paste", canPaste], ["duplicate", local && here && can("upload")]],
+          [["rename", single && single.writable && can("rename")], ["delete", picked.length && picked.every(removable) && can("delete")], ["empty", single && isDir(single) && single.writable && can("delete")]],
           [["all", true], ["invert", true], ["info", !!single]],
         ]
       : [
@@ -944,7 +959,7 @@
     if (!(e.metaKey || e.ctrlKey) || !$modal.prop("hidden") || $(e.target).is("input, textarea, select") || !$('[data-panel="files"]').is(":visible")) return;
     const key = e.key.toLowerCase();
     const picked = [...state.selected].map(rowOf).filter(Boolean);
-    if (key === "c" && picked.length && can("upload")) { e.preventDefault(); act("copy", picked.map((r) => r.path)); }
+    if (key === "c" && picked.length && picked.every((r) => !r.cloud) && can("upload")) { e.preventDefault(); act("copy", picked.map((r) => r.path)); }
     if (key === "x" && picked.length && picked.every((r) => r.writable) && can("move")) { e.preventDefault(); act("cut", picked.map((r) => r.path)); }
     if (key === "v" && clip && state.listing && state.listing.writable && !state.search) { e.preventDefault(); paste(state.path); }
   });

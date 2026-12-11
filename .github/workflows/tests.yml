@@ -91,6 +91,9 @@ jobs:
       - name: File Manager access rules
         run: php tests/file-manager-access.php
 
+      - name: Cloud-only server files
+        run: php tests/cloud-only.php
+
       - name: Backup module (bundled InsightX Backup)
         run: php tests/backup/run.php
 

@@ -143,7 +143,11 @@ class ISXM_File_Manager_Admin {
                     'invert'    => __( 'Invert selection', 'cargo' ),
                     'info'      => __( 'Get info', 'cargo' ),
                     'compress'  => __( 'Shrink PDF', 'cargo' ),
+                    'restore'   => __( 'Bring back to the server', 'cargo' ),
                 ],
+                'cloudOnly'     => __( 'On the bucket only, not on this server', 'cargo' ),
+                'cloudShort'    => __( 'Bucket only', 'cargo' ),
+                'restored'      => __( 'Brought back to the server', 'cargo' ),
                 /* translators: %s: folder name. */
                 'emptyAsk'      => __( 'Delete everything inside "%s"? The folder itself is kept. This cannot be undone.', 'cargo' ),
                 'emptied'       => __( 'Folder emptied', 'cargo' ),
@@ -305,6 +309,8 @@ class ISXM_File_Manager_Admin {
 
     /** The action each request needs; admin-only ops need manage_options. */
     const OP_ACTION = [ 'list' => 'view', 'search' => 'view', 'check' => 'view', 'sizes' => 'view', 'mkdir' => 'mkdir', 'upload' => 'upload', 'rename' => 'rename', 'move' => 'move', 'delete' => 'delete',
+        // Bringing a bucket-only file back writes a file here, like an upload.
+        'restore' => 'upload',
         // A copy is new files, like an upload; emptying a folder is deleting.
         'copy' => 'upload', 'duplicate' => 'upload', 'mkfile' => 'upload', 'empty' => 'delete' ];
 
@@ -326,6 +332,9 @@ class ISXM_File_Manager_Admin {
         switch ( $op ) {
             case 'search':
                 $result = $fs->search( $path, isset( $_POST['q'] ) ? (string) wp_unslash( $_POST['q'] ) : '' );
+                if ( ! is_wp_error( $result ) && $result['query'] !== '' ) {
+                    $result['items'] = array_merge( $result['items'], $this->cloud_rows( $fs, $result['path'], $result['query'] ) );
+                }
                 break;
             case 'save_access':
                 $raw    = json_decode( isset( $_POST['config'] ) ? (string) wp_unslash( $_POST['config'] ) : '', true );
@@ -341,6 +350,9 @@ class ISXM_File_Manager_Admin {
                         $file['bucket'] = isset( $manifest[ $file['path'] ] ) && (int) $manifest[ $file['path'] ] === $file['mtime'];
                     }
                     unset( $file );
+                    // Files whose server copy was removed: still listed, with a cloud icon.
+                    $result['files'] = array_merge( $result['files'], $this->cloud_rows( $fs, $result['path'] ) );
+                    usort( $result['files'], function ( $a, $b ) { return strnatcasecmp( $a['name'], $b['name'] ); } );
                 }
                 break;
             case 'mkdir':
@@ -379,13 +391,23 @@ class ISXM_File_Manager_Admin {
                 $result = $fs->upload( $path, (string) $file['name'], (string) $file['tmp_name'], ! empty( $_POST['replace'] ) );
                 break;
             case 'rename':
-                $result = $fs->rename( $path, $name );
+                $result = $this->holds_cloud_only( $fs, $path ) ?? $fs->rename( $path, $name );
                 break;
             case 'move':
-                $result = $fs->move( $path, isset( $_POST['to'] ) ? (string) wp_unslash( $_POST['to'] ) : '' );
+                $result = $this->holds_cloud_only( $fs, $path ) ?? $fs->move( $path, isset( $_POST['to'] ) ? (string) wp_unslash( $_POST['to'] ) : '' );
                 break;
             case 'delete':
-                $result = $fs->delete( $path );
+                $cloud  = $this->cloud_path( $fs, $path );
+                $result = $cloud === null ? $this->with_cloud_gone( $fs, $path, $fs->delete( $path ) ) : $this->delete_cloud( $fs, $cloud );
+                break;
+            case 'restore':
+                $cloud  = $this->cloud_path( $fs, $path );
+                if ( is_wp_error( $cloud ) || $cloud === null ) { $result = $cloud ?? new WP_Error( 'isxfm_not_found', __( 'File not found.', 'cargo' ) ); break; }
+                if ( $fs->read_only() ) { $result = new WP_Error( 'isxfm_read_only', __( 'You do not have permission to do this.', 'cargo' ) ); break; }
+                $result = isset( ISXM_Tools::cloud_only()[ $cloud ] )
+                    ? ISXM_Tools::restore_server_file( $cloud )
+                    : ISXM_Tools::restore_media_file( $cloud, isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0 );
+                if ( $result === true ) $result = [ 'path' => $cloud ];
                 break;
             case 'copy':
                 $result = $fs->copy( $path, isset( $_POST['to'] ) ? (string) wp_unslash( $_POST['to'] ) : '' );
@@ -394,7 +416,7 @@ class ISXM_File_Manager_Admin {
                 $result = $fs->duplicate( $path );
                 break;
             case 'empty':
-                $result = $fs->empty_dir( $path );
+                $result = $this->with_cloud_gone( $fs, $path, $fs->empty_dir( $path ) );
                 break;
             case 'sizes':
                 $result = $this->folder_sizes( $fs, isset( $_POST['paths'] ) ? (array) wp_unslash( $_POST['paths'] ) : [] );
@@ -409,6 +431,88 @@ class ISXM_File_Manager_Admin {
             $this->forget_sizes( [ $fs->normalize( $path ), isset( $_POST['to'] ) ? $fs->normalize( (string) wp_unslash( $_POST['to'] ) ) : '' ] );
         }
         wp_send_json_success( $result );
+    }
+
+    /**
+     * Cloud-only rows for a folder this user may already see, each one in
+     * a folder this user may read (search reaches deeper folders).
+     *
+     * @return array<int,array>
+     */
+    private function cloud_rows( ISXM_File_Manager $fs, $dir, $query = '' ) {
+        return array_values( array_filter( ISXM_Tools::cloud_rows( $dir, $query ), function ( $row ) use ( $fs ) {
+            $parent = $fs->resolve( dirname( $row['path'] ) === '.' ? '' : dirname( $row['path'] ) );
+            return ! is_wp_error( $parent ) && $fs->readable( $parent ) === true;
+        } ) );
+    }
+
+    /**
+     * The normalized path when $path names a file that is not on this
+     * server but in a folder this user may read (a cloud-only row), null
+     * when it is an ordinary file system item, or the error.
+     *
+     * @return string|null|WP_Error
+     */
+    private function cloud_path( ISXM_File_Manager $fs, $path ) {
+        $relative = $fs->normalize( $path );
+        if ( is_wp_error( $relative ) ) return $relative;
+        if ( $relative === '' || file_exists( ABSPATH . $relative ) || is_link( ABSPATH . $relative ) ) return null;
+        $parent = $fs->resolve( dirname( $relative ) === '.' ? '' : dirname( $relative ) );
+        if ( is_wp_error( $parent ) ) return null;
+        $ok = $fs->readable( $parent );
+        return $ok === true ? $relative : $ok;
+    }
+
+    /**
+     * A folder holding bucket-only files cannot be renamed or moved: their
+     * bucket keys are their old paths. Error to show, or null to go on.
+     *
+     * @return WP_Error|null
+     */
+    private function holds_cloud_only( ISXM_File_Manager $fs, $path ) {
+        $relative = $fs->normalize( $path );
+        if ( is_wp_error( $relative ) || ! ISXM_Tools::cloud_only_under( $relative ) ) return null;
+        return new WP_Error( 'isxfm_cloud_inside', __( 'This folder holds files stored on the bucket only. Bring them back to the server first, then rename or move it.', 'cargo' ) );
+    }
+
+    /**
+     * After a folder was deleted or emptied: the bucket-only files that
+     * were inside it go from the bucket too (the file system pass only saw
+     * the files on disk).
+     *
+     * @param array|WP_Error $result The file system result.
+     * @return array|WP_Error
+     */
+    private function with_cloud_gone( ISXM_File_Manager $fs, $path, $result ) {
+        $relative = $fs->normalize( $path );
+        if ( is_wp_error( $result ) || is_wp_error( $relative ) ) return $result;
+        $notes = (array) ( $result['notes'] ?? [] );
+        foreach ( ISXM_Tools::cloud_only_under( $relative ) as $key ) {
+            foreach ( ISXM_Tools::forget_server_file( [], $key ) as $note ) {
+                if ( ! in_array( $note, $notes, true ) ) $notes[] = $note;
+            }
+        }
+        $result['notes'] = $notes;
+        return $result;
+    }
+
+    /**
+     * Delete for a cloud-only row: a server folder file goes from the
+     * bucket; a Media Library file belongs to its attachment.
+     *
+     * @return array|WP_Error {notes}
+     */
+    private function delete_cloud( ISXM_File_Manager $fs, $relative ) {
+        if ( is_wp_error( $relative ) ) return $relative;
+        if ( ! isset( ISXM_Tools::cloud_only()[ $relative ] ) ) {
+            return new WP_Error( 'isxfm_media_owned', __( 'This file belongs to a Media Library item. Delete it from the Media Library.', 'cargo' ) );
+        }
+        if ( $fs->read_only() ) return new WP_Error( 'isxfm_read_only', __( 'You do not have permission to do this.', 'cargo' ) );
+        $notes = ISXM_Tools::forget_server_file( [], $relative );
+        if ( isset( ISXM_Tools::cloud_only()[ $relative ] ) ) {
+            return new WP_Error( 'isxfm_failed', implode( ' · ', $notes ) ?: __( 'Could not delete.', 'cargo' ) );
+        }
+        return [ 'notes' => $notes ];
     }
 
     const SIZE_CACHE = 'isxs_fm_size_';

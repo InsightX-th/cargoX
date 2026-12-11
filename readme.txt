@@ -4,7 +4,7 @@ Tags: offload, s3, minio, cloudflare r2, digitalocean spaces, cdn, migrate, medi
 Requires at least: 7.0
 Tested up to: 7.1.5
 Requires PHP: 7.4
-Stable tag: 1.1.13
+Stable tag: 1.1.14
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -29,6 +29,7 @@ CargoX จัดเก็บสื่อ WordPress และไฟล์ใน�
 
 * **File Manager** — tree โฟลเดอร์ ค้นหาในโฟลเดอร์ย่อย อัปโหลดแบบลากวาง สร้างไฟล์/โฟลเดอร์ เปลี่ยนชื่อ ย้าย คัดลอก ทำสำเนา ดาวน์โหลด ดูตัวอย่าง และลบ ติ๊กเลือกหลายรายการเพื่อทำทีเดียว แสดงขนาดรวมของโฟลเดอร์ และความคืบหน้าระหว่างลบ/ย้าย/คัดลอก พร้อมสิทธิ์ตาม role และโฟลเดอร์ที่อนุญาต ไม่แสดงและคัดลอกไฟล์ลับไม่ได้ (wp-config, .env, ไฟล์ฐานข้อมูล, โฟลเดอร์ backup) และกันไฟล์ระบบอย่าง .htaccess
 * **เชื่อม File Manager กับ Storage** — เมื่อเปิด Offload Media ไฟล์ที่เพิ่มนอก Media Library ขึ้น Storage ทันที (โฟลเดอร์ใหม่ถูกเพิ่มเข้ารายการ Offload เฉพาะเมื่อผู้ดูแลระบบเป็นคนเพิ่มไฟล์) การลบจะลบสำเนาบน bucket ที่ปลั๊กอินติดตามไว้ด้วย การย้าย/เปลี่ยนชื่อจะอัปโหลด path ใหม่และลบ key เก่า
+* **ไฟล์บน bucket อย่างเดียว** — สวิตช์ Remove Local Media ลบสำเนาไฟล์ใน server folders ด้วย หลังขึ้น bucket แล้ว File Manager ยังแสดงไฟล์ (รวมไฟล์ Media Library ที่ลบไปแล้ว) พร้อมไอคอนเมฆ เปิดจาก bucket ค้นหาได้ และดึงกลับมาไว้บนเซิร์ฟเวอร์ได้
 * **ตรวจไฟล์บน bucket** — แสดง URL ของไฟล์นอก Media Library ที่ขึ้นแล้วและปุ่มตรวจไฟล์จริง หากพบไฟล์ขนาดตรงกับ local แต่ข้อมูลติดตามหาย ระบบบันทึกข้อมูลติดตามกลับให้
 * **ย่อ PDF** — ใช้ Ghostscript บนเครื่องที่รัน WordPress โดยไม่ต้องเชื่อมต่อ Storage เลือก 72 / 150 / 300 dpi และโฟลเดอร์เก็บต้นฉบับ แทนที่ไฟล์ชื่อเดิมเมื่อประหยัดได้อย่างน้อย 10% เลือก `wp-content/uploads/` ได้
 * **ย่อ PDF อัตโนมัติ** — ตรวจ PDF ใหม่ในโฟลเดอร์ที่เลือกทุก 5 นาทีเมื่อ WP-Cron ทำงาน รวมไฟล์ที่เพิ่มนอก WordPress ด้วย (Ghostscript หยุดเมื่อเกิน 60 วินาที)
@@ -97,7 +98,7 @@ Secret Key ใช้ AES-256-GCM เมื่อ OpenSSL รองรับ แ�
 
 = อัปโหลดไฟล์นอก Media Library ได้ไหม? =
 
-ได้ เลือกโฟลเดอร์ในการ์ด Offload media เช่น download/Specification/ ระบบใช้ path เดิมและเก็บไฟล์ local ไว้ เมื่อเปิด Offload Media จะตรวจไฟล์ใหม่/แก้ไขทุกชั่วโมงผ่าน WP-Cron ส่วนไฟล์ที่เพิ่มผ่าน File Manager นอก Media Library จะถูกอัปโหลดทันที ถ้าผู้ดูแลระบบเพิ่มไฟล์ในโฟลเดอร์ใหม่ ระบบเพิ่มโฟลเดอร์นั้นเข้าการ์ดให้ (ยกเว้นโฟลเดอร์ backup, cache, upgrade และ log)
+ได้ เลือกโฟลเดอร์ในการ์ด Offload media เช่น download/Specification/ ระบบใช้ path เดิมและเก็บไฟล์ local ไว้ เมื่อเปิด Offload Media จะตรวจไฟล์ใหม่/แก้ไขทุกชั่วโมงผ่าน WP-Cron ส่วนไฟล์ที่เพิ่มผ่าน File Manager นอก Media Library จะถูกอัปโหลดทันที ถ้าไม่อยากเก็บไฟล์ local ไว้ เปิด Remove Local Media ได้ (File Manager ยังแสดงไฟล์พร้อมไอคอนเมฆ และดึงกลับมาได้) ถ้าผู้ดูแลระบบเพิ่มไฟล์ในโฟลเดอร์ใหม่ ระบบเพิ่มโฟลเดอร์นั้นเข้าการ์ดให้ (ยกเว้นโฟลเดอร์ backup, cache, upgrade และ log)
 
 = ลบไฟล์ใน File Manager แล้วไฟล์บน bucket หายด้วยไหม? =
 

@@ -1,0 +1,135 @@
+<?php
+/** php tests/cloud-only.php
+ * "Remove Local Media" for server folders: a server folder file leaves this
+ * server only once the bucket (a local fake S3) has the same bytes, stays
+ * listed for File Manager as a cloud-only row, can be brought back, and
+ * Media Library files whose server copy was removed are listed too.
+ */
+require __DIR__ . '/bootstrap.php';
+require __DIR__ . '/migrate-support.php';
+
+list( $port, $log ) = isxm_start_fake_s3();
+$folder = 'download/Specification/ADAM AUDIO/';
+
+if ( ! function_exists( 'get_post_time' ) ) {
+    function get_post_time( $format, $gmt, $id ) { return strtotime( $GLOBALS['isxm_t']['posts'][ $id ]->post_date_gmt ?? '2000-01-01' ); }
+}
+
+/**
+ * Uploads stream to the fake S3 over cURL; HEAD / GET / DELETE go through
+ * wp_remote_request(), answered here from what the fake S3 received.
+ */
+function cloud_http( $url, $args ) {
+    global $log;
+    $uri    = (string) parse_url( $url, PHP_URL_PATH );
+    $method = $args['method'] ?? 'GET';
+    $GLOBALS['isxm_t']['http'][] = [ 'method' => $method, 'uri' => $uri ];
+    $size = null;
+    foreach ( fake_log( $log ) as $row ) {
+        if ( $row['method'] === 'PUT' && $row['uri'] === $uri ) $size = $row['size'];
+    }
+    if ( $method === 'GET' && ! empty( $args['filename'] ) ) file_put_contents( $args['filename'], 'restored' );
+    if ( $method === 'HEAD' ) return [ 'response' => [ 'code' => $size === null ? 404 : 200 ], 'headers' => [ 'content-length' => (string) $size ], 'body' => '' ];
+    return [ 'response' => [ 'code' => $method === 'DELETE' ? 204 : 200 ], 'headers' => [], 'body' => '' ];
+}
+
+function cloud_fixture( array $settings = [] ) {
+    global $port, $folder, $log;
+    file_put_contents( $log, '' ); // a fresh bucket for every case
+    isxm_test_reset();
+    $GLOBALS['wpdb'] = new ISXM_Migration_Test_DB();
+    isxm_test_configure( [ 'endpoint' => "http://127.0.0.1:$port" ], array_merge( [ 'offload_enabled' => true, 'offload_server_folders' => 'download/',
+        'remove_local' => true, 'persist_urls' => true, 'use_prefix' => false, 'use_year_month' => true, 'use_object_version' => false ], $settings ) );
+    set_transient( ISXM_Tools::DESTINATION_PROBE_TRANSIENT, 'yes' );
+    $GLOBALS['isxm_t']['http_provider'] = 'cloud_http';
+    if ( is_dir( ABSPATH . 'download' ) ) exec( 'rm -rf ' . escapeshellarg( ABSPATH . 'download' ) );
+    mkdir( ABSPATH . $folder, 0777, true );
+    file_put_contents( ABSPATH . $folder . 'A5X_Spec.pdf', 'pdf-a5x' );
+    file_put_contents( ABSPATH . $folder . 'A7X_Spec.pdf', 'pdf-a7x' );
+}
+
+function run_folders() {
+    $cursor = '0|';
+    for ( $i = 0; $i < 20; $i++ ) {
+        $r = ISXM_Tools::execute_batch( 'offload_folders', $cursor );
+        if ( is_wp_error( $r ) || ! empty( $r['done'] ) ) return $r;
+        $cursor = $r['cursor'];
+    }
+    return $r;
+}
+
+group( 'Server folders: upload then remove the server copy' );
+cloud_fixture();
+$notes = ISXM_Tools::offload_server_file( [], $folder . 'A5X_Spec.pdf' );
+t( 'S1 a File Manager upload goes up and its server copy goes', ! is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) && isset( ISXM_Tools::server_manifest()[ $folder . 'A5X_Spec.pdf' ] ), json_encode( $notes ) );
+t( 'S2 recorded as cloud-only with its size', ( ISXM_Tools::cloud_only()[ $folder . 'A5X_Spec.pdf' ]['size'] ?? 0 ) === 7 );
+$r = run_folders();
+t( 'S3 the folder run removes copies already uploaded too', ! is_file( ABSPATH . $folder . 'A7X_Spec.pdf' ) && count( ISXM_Tools::cloud_only() ) === 2, json_encode( $r ) );
+$rows = ISXM_Tools::cloud_rows( rtrim( $folder, '/' ) );
+t( 'S4 both are still listed, with a bucket URL', count( $rows ) === 2 && $rows[0]['cloud'] === 'server' && $rows[0]['bucket'] && strpos( $rows[0]['url'], "http://127.0.0.1:$port/media/download/Specification/ADAM%20AUDIO/" ) === 0, json_encode( $rows ) );
+t( 'S5 the parent folder lists no grandchildren', ISXM_Tools::cloud_rows( 'download/Specification' ) === [] );
+$found = ISXM_Tools::cloud_rows( 'download', 'a7x' );
+t( 'S6 a search below finds them by name', count( $found ) === 1 && $found[0]['name'] === 'A7X_Spec.pdf' );
+t( 'S7 the Offload status counts them as offloaded', ISXM_Tools::server_folder_stats()[0]['offloaded'] === 2 );
+t( 'S8 a folder knows the cloud-only files at any depth below it', count( ISXM_Tools::cloud_only_under( 'download' ) ) === 2 && count( ISXM_Tools::cloud_only_under( '' ) ) === 2 );
+t( 'S9 …and a file path or another folder has none', ISXM_Tools::cloud_only_under( $folder . 'A5X_Spec.pdf' ) === [] && ISXM_Tools::cloud_only_under( 'download/Spec' ) === [] );
+
+group( 'Server folders: nothing is removed unless the bucket has it' );
+cloud_fixture();
+t( 'K1 HEAD 404 (never uploaded) keeps the file', ! ISXM_Tools::drop_local_copy( $folder . 'A5X_Spec.pdf' ) && is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) );
+ISXM_Tools::offload_server_file( [], $folder . 'A7X_Spec.pdf' );
+file_put_contents( ABSPATH . $folder . 'A7X_Spec.pdf', 'changed and longer' );
+t( 'K2 a different size on the bucket keeps the file', ! ISXM_Tools::drop_local_copy( $folder . 'A7X_Spec.pdf' ) && is_file( ABSPATH . $folder . 'A7X_Spec.pdf' ) );
+cloud_fixture();
+ISXM_Tools::offload_server_file( [], $folder . 'A5X_Spec.pdf' ); // uploaded and removed
+$GLOBALS['isxm_t']['http_provider'] = function ( $url, $args ) { return [ 'response' => [ 'code' => 403 ], 'headers' => [], 'body' => '' ]; };
+ISXM_Tools::offload_server_file( [], $folder . 'A7X_Spec.pdf' ); // uploaded, HEAD cannot confirm
+t( 'K5 a copy the bucket cannot confirm stays, and does not keep the hourly watch busy', is_file( ABSPATH . $folder . 'A7X_Spec.pdf' ) && ISXM_Tools::tool_total( 'offload_folders' ) === 0 );
+cloud_fixture( [ 'remove_local' => false ] );
+run_folders();
+t( 'K3 toggle off: uploaded, kept here', is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) && count( ISXM_Tools::server_manifest() ) === 2 && ISXM_Tools::cloud_only() === [] );
+cloud_fixture( [ 'persist_urls' => false, 'deliver_enabled' => false ] );
+run_folders();
+t( 'K4 links would break (no rewrite, no delivery): kept here', is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) && ISXM_Tools::cloud_only() === [] );
+
+group( 'Server folders: bring back and delete' );
+cloud_fixture();
+run_folders();
+$back = ISXM_Tools::restore_server_file( $folder . 'A5X_Spec.pdf' );
+t( 'B1 brought back to where it was', $back === true && is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) && ! isset( ISXM_Tools::cloud_only()[ $folder . 'A5X_Spec.pdf' ] ), is_wp_error( $back ) ? $back->get_error_message() : '' );
+run_folders();
+t( 'B2 the next run keeps the brought-back file', is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) );
+t( 'B3 bringing back a file that is not cloud-only is refused', is_wp_error( ISXM_Tools::restore_server_file( $folder . 'nope.pdf' ) ) );
+ISXM_Tools::forget_server_file( [], $folder . 'A7X_Spec.pdf' );
+$deletes = array_filter( $GLOBALS['isxm_t']['http'], function ( $r ) { return ( $r['method'] ?? '' ) === 'DELETE'; } );
+t( 'B4 deleting a cloud-only file removes it from the bucket and the listing', count( $deletes ) === 1 && ISXM_Tools::cloud_rows( rtrim( $folder, '/' ) ) === [] );
+
+group( 'Media Library files without a server copy' );
+cloud_fixture();
+$db = $GLOBALS['wpdb'];
+isxm_test_add_post( 7, [ 'post_date_gmt' => '2025-12-01 10:00:00' ] );
+update_post_meta( 7, '_wp_attached_file', '2025/12/photo.jpg' );
+$db->db->exec( "INSERT INTO wp_postmeta(post_id,meta_key,meta_value) VALUES (7,'_wp_attached_file','2025/12/photo.jpg')" );
+update_post_meta( 7, '_wp_attachment_metadata', [ 'file' => '2025/12/photo.jpg', 'filesize' => 900, 'sizes' => [ 'medium' => [ 'file' => 'photo-300x200.jpg', 'filesize' => 120 ] ] ] );
+update_post_meta( 7, ISXM_Offload::META_KEY, [ 'bucket' => 'media', 'endpoint' => "http://127.0.0.1:$port", 'base_key' => 'wp-content/uploads/2025/12/', 'files' => [ 'photo.jpg', 'photo-300x200.jpg' ] ] );
+@mkdir( ISXM_TEST_UPLOADS . '/2025/12', 0777, true );
+@unlink( ISXM_TEST_UPLOADS . '/2025/12/photo.jpg' );
+file_put_contents( ISXM_TEST_UPLOADS . '/2025/12/photo-300x200.jpg', 'still here' );
+$rows = ISXM_Tools::cloud_rows( 'wp-content/uploads/2025/12' );
+t( 'M1 the removed file is listed, the one still here is not', count( $rows ) === 1 && $rows[0]['name'] === 'photo.jpg' && $rows[0]['cloud'] === 'media' && $rows[0]['id'] === 7, json_encode( $rows ) );
+t( 'M2 with its size from the metadata and its bucket URL', $rows && $rows[0]['size'] === 900 && substr( $rows[0]['url'], -strlen( '2025/12/photo.jpg' ) ) === '2025/12/photo.jpg' );
+t( 'M3 not listed in the year folder', ISXM_Tools::cloud_rows( 'wp-content/uploads/2025' ) === [] );
+t( 'M4 found by a search from the site root', count( ISXM_Tools::cloud_rows( '', 'photo' ) ) === 1 );
+t( 'M5 bring back refuses a file of another attachment', is_wp_error( ISXM_Tools::restore_media_file( 'wp-content/uploads/2025/12/photo.jpg', 8 ) ) );
+@unlink( ISXM_TEST_UPLOADS . '/2025/12/photo-300x200.jpg' );
+
+function fake_log( $log ) {
+    return array_map( function ( $l ) { return json_decode( $l, true ); }, is_file( $log ) ? file( $log ) : [] );
+}
+
+// Shared temp site root: other suites build their own download/ tree.
+exec( 'rm -rf ' . escapeshellarg( ABSPATH . 'download' ) );
+
+echo "\n========================================\n";
+echo "TOTAL: {$GLOBALS['isxm_pass']} passed, {$GLOBALS['isxm_fail']} failed\n";
+exit( $GLOBALS['isxm_fail'] === 0 ? 0 : 1 );

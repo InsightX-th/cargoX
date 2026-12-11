@@ -2222,6 +2222,13 @@
   stroke: var(--isxs-ok);
   stroke-width: 1.8;
 }
+/* On the bucket only (server copy removed): name dimmed, cloud filled. */
+.is-cloud .isxs-fm-label {
+  opacity: 0.7;
+}
+.is-cloud .isxs-fm-cloud svg {
+  fill: var(--isxs-ok);
+}
 .isxs-fm-empty td {
   height: auto;
   padding: 40px 12px;
