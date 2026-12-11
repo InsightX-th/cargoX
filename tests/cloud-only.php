@@ -7,6 +7,7 @@
  */
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/migrate-support.php';
+require_once ISXM_PLUGIN_DIR . 'includes/class-isxm-file-manager.php';
 
 list( $port, $log ) = isxm_start_fake_s3();
 $folder = 'download/Specification/ADAM AUDIO/';
@@ -23,7 +24,7 @@ function cloud_http( $url, $args ) {
     global $log;
     $uri    = (string) parse_url( $url, PHP_URL_PATH );
     $method = $args['method'] ?? 'GET';
-    $GLOBALS['isxm_t']['http'][] = [ 'method' => $method, 'uri' => $uri ];
+    $GLOBALS['isxm_t']['http'][] = [ 'method' => $method, 'uri' => $uri, 'url' => $url ];
     $size = null;
     foreach ( fake_log( $log ) as $row ) {
         if ( $row['method'] === 'PUT' && $row['uri'] === $uri ) $size = $row['size'];
@@ -39,9 +40,11 @@ function cloud_fixture( array $settings = [] ) {
     isxm_test_reset();
     $GLOBALS['wpdb'] = new ISXM_Migration_Test_DB();
     isxm_test_configure( [ 'endpoint' => "http://127.0.0.1:$port" ], array_merge( [ 'offload_enabled' => true, 'offload_server_folders' => 'download/',
-        'remove_local' => true, 'persist_urls' => true, 'use_prefix' => false, 'use_year_month' => true, 'use_object_version' => false ], $settings ) );
+        'remove_local' => true, 'persist_urls' => true, 'deliver_enabled' => true, 'use_prefix' => false, 'use_year_month' => true, 'use_object_version' => false ], $settings ) );
     set_transient( ISXM_Tools::DESTINATION_PROBE_TRANSIENT, 'yes' );
     $GLOBALS['isxm_t']['http_provider'] = 'cloud_http';
+    $GLOBALS['isxm_t']['filters']['isxfm_cloud_exists'] = [ ISXM_Tools::class, 'cloud_target_exists' ];
+    $GLOBALS['isxm_t']['filters']['isxfm_cloud_folder_guard'] = [ ISXM_Tools::class, 'cloud_folder_guard' ];
     if ( is_dir( ABSPATH . 'download' ) ) exec( 'rm -rf ' . escapeshellarg( ABSPATH . 'download' ) );
     mkdir( ABSPATH . $folder, 0777, true );
     file_put_contents( ABSPATH . $folder . 'A5X_Spec.pdf', 'pdf-a5x' );
@@ -122,6 +125,118 @@ t( 'M3 not listed in the year folder', ISXM_Tools::cloud_rows( 'wp-content/uploa
 t( 'M4 found by a search from the site root', count( ISXM_Tools::cloud_rows( '', 'photo' ) ) === 1 );
 t( 'M5 bring back refuses a file of another attachment', is_wp_error( ISXM_Tools::restore_media_file( 'wp-content/uploads/2025/12/photo.jpg', 8 ) ) );
 @unlink( ISXM_TEST_UPLOADS . '/2025/12/photo-300x200.jpg' );
+
+group( 'File Manager conflicts, access and folder operations' );
+cloud_fixture();
+run_folders();
+$fs = new ISXM_File_Manager( ABSPATH, false, 'download', false, false );
+$dir = rtrim( $folder, '/' );
+$copy = static function ( $from, $to ) { return copy( $from, $to ); };
+$upload = tempnam( sys_get_temp_dir(), 'isxs-upload-' );
+file_put_contents( $upload, 'replacement' );
+file_put_contents( ABSPATH . $folder . 'local.pdf', 'local' );
+$target = $folder . 'A5X_Spec.pdf';
+$exists = static function ( $result ) { return is_wp_error( $result ) && $result->get_error_code() === 'isxfm_exists'; };
+$puts = count( fake_log( $log ) );
+t( 'Uploading without confirmation sees the bucket-only name as taken', $exists( $fs->upload( $dir, 'A5X_Spec.pdf', $upload, false, $copy ) ) && ! is_file( ABSPATH . $target ) && count( fake_log( $log ) ) === $puts );
+t( 'Renaming onto a bucket-only file is refused', $exists( $fs->rename( $folder . 'local.pdf', 'A5X_Spec.pdf' ) ) && is_file( ABSPATH . $folder . 'local.pdf' ) );
+t( 'An explicitly confirmed upload can replace a bucket-only server file', ! is_wp_error( $fs->upload( $dir, 'A5X_Spec.pdf', $upload, true, $copy ) ) && file_get_contents( ABSPATH . $target ) === 'replacement' );
+unlink( ABSPATH . $target );
+unlink( $upload );
+$secret = [ 'db.sql', 'debug.log', 'wp-config-old.txt' ];
+foreach ( $secret as $name ) ISXM_Tools::cloud_only_merge( [ $folder . $name => [ 'size' => 1, 'mtime' => 1 ] ] );
+$visible = array_column( ISXM_Tools::cloud_rows( $dir, '', 500, $fs ), 'name' );
+t( 'Both listing and search respect each cloud file’s read rules',
+    ! array_intersect( $secret, $visible ) && in_array( 'A5X_Spec.pdf', $visible, true )
+    && ISXM_Tools::cloud_rows( 'download', 'debug', 500, $fs ) === [] );
+$before = count( $GLOBALS['isxm_t']['http'] );
+t( 'Cloud delete and restore check changeable on the file', is_wp_error( ISXM_Tools::delete_cloud_file( $fs, $folder . 'db.sql' ) )
+    && is_wp_error( ISXM_Tools::restore_cloud_file( $fs, $folder . 'wp-config-old.txt' ) ) && count( $GLOBALS['isxm_t']['http'] ) === $before );
+$read_only = new ISXM_File_Manager( ABSPATH, true, 'download', false, false );
+$deny_delete = ISXM_Tools::delete_cloud_file( $read_only, $target );
+$deny_restore = ISXM_Tools::restore_cloud_file( $read_only, $target );
+t( 'Cloud files can be readable while both mutations require write access', in_array( 'A5X_Spec.pdf', array_column( ISXM_Tools::cloud_rows( $dir, '', 500, $read_only ), 'name' ), true )
+    && is_wp_error( $deny_delete ) && $deny_delete->get_error_code() === 'isxfm_read_only'
+    && is_wp_error( $deny_restore ) && $deny_restore->get_error_code() === 'isxfm_read_only'
+    && count( $GLOBALS['isxm_t']['http'] ) === $before );
+t( 'Folder deletion cannot bypass changeable on cloud children', is_wp_error( ISXM_Tools::cloud_delete_children( $fs, $dir ) ) );
+$blocked = static function ( $result ) { return is_wp_error( $result ) && $result->get_error_code() === 'isxfm_cloud_inside'; };
+t( 'Folder copy, duplicate, rename and move all guard cloud children', $blocked( $fs->copy( $dir, 'download' ) )
+    && $blocked( $fs->duplicate( $dir ) ) && $blocked( $fs->rename( $dir, 'another' ) ) && $blocked( $fs->move( $dir, 'download' ) )
+    && ! is_dir( ABSPATH . 'download/ADAM AUDIO' ) && ! is_dir( ABSPATH . $dir . ' copy' ) );
+unlink( ABSPATH . $folder . 'local.pdf' );
+rmdir( ABSPATH . $dir );
+t( 'Search still shows cloud files after FTP removes their parent', count( ISXM_Tools::cloud_rows( 'download', 'a5x', 500, $fs ) ) === 1 );
+$outside = new ISXM_File_Manager( ABSPATH, false, 'wp-content', false, false );
+t( 'A missing parent does not let cloud files escape the jail', is_wp_error( ISXM_Tools::restore_cloud_file( $outside, $target ) ) );
+t( 'Restore recreates the missing parent inside the jail', ISXM_Tools::restore_cloud_file( $fs, $target ) === [ 'path' => $target ] && is_file( ABSPATH . $target ) );
+t( 'Delete of a permitted cloud file goes through', ISXM_Tools::delete_cloud_file( $fs, $folder . 'A7X_Spec.pdf' ) !== null
+    && ! isset( ISXM_Tools::cloud_only()[ $folder . 'A7X_Spec.pdf' ] ) );
+
+group( 'Persist-only server copies wait for the database rewrite' );
+foreach ( [ 'offload_folders' => '0|', 'offload' => 'upload|0' ] as $tool => $start ) {
+    cloud_fixture( [ 'deliver_enabled' => false, 'offload_media_library' => false ] );
+    $db = $GLOBALS['wpdb'];
+    $url = home_url( '/' ) . str_replace( ' ', '%20', $folder . 'A5X_Spec.pdf' );
+    $db->insert( $db->posts, [ 'ID' => 1, 'post_content' => $url ] );
+    ISXM_Tools::offload_server_file( [], $folder . 'A5X_Spec.pdf' );
+    $next = ISXM_Tools::execute_batch( $tool, $start );
+    t( "$tool keeps both copies local during upload", ! is_wp_error( $next ) && ! $next['done'] && is_file( ABSPATH . $folder . 'A5X_Spec.pdf' )
+        && is_file( ABSPATH . $folder . 'A7X_Spec.pdf' ) && $db->get_var( 'SELECT post_content FROM wp_posts WHERE ID=1' ) === $url );
+    $db->fail_write = true;
+    $failure = ISXM_Tools::execute_batch( $tool, $next['cursor'] );
+    t( "$tool keeps the local files when the rewrite fails", is_wp_error( $failure ) && is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) );
+    $db->fail_write = false;
+    $next = ISXM_Tools::execute_batch( $tool, $next['cursor'] );
+    t( "$tool commits the bucket URL before local cleanup",
+        ! is_wp_error( $next ) && ! $next['done'] && strpos( $next['cursor'], 'cleanup|' ) !== false
+        && is_file( ABSPATH . $folder . 'A5X_Spec.pdf' ) && $db->get_var( 'SELECT post_content FROM wp_posts WHERE ID=1' ) !== $url );
+    file_put_contents( ABSPATH . $folder . 'late.pdf', 'arrived after rewrite' );
+    ISXM_Tools::offload_server_file( [], $folder . 'late.pdf' );
+    $next = ISXM_Tools::execute_batch( $tool, $next['cursor'] );
+    t( "$tool removes eligible local copies and keeps files uploaded after the rewrite began", ! is_wp_error( $next ) && $next['done']
+        && ! file_exists( ABSPATH . $folder . 'A5X_Spec.pdf' ) && ! file_exists( ABSPATH . $folder . 'A7X_Spec.pdf' ) && is_file( ABSPATH . $folder . 'late.pdf' ) );
+}
+
+group( 'Server cloud files retain their bucket and endpoint' );
+cloud_fixture();
+run_folders();
+$legacy = $folder . 'legacy.pdf';
+ISXM_Tools::cloud_only_merge( [ $legacy => [ 'size' => 1, 'mtime' => 1 ] ] );
+ISXM_Tools::pin_legacy_cloud_destination( [] );
+isxm_test_configure( [ 'endpoint' => 'https://new.example.test', 'bucket' => 'replacement' ], ISXM_Settings::all() );
+$rows = array_column( ISXM_Tools::cloud_rows( $dir ), 'url', 'name' );
+$original = "http://127.0.0.1:$port/media/download/";
+$site_link = home_url( '/' ) . str_replace( ' ', '%20', $folder . 'A5X_Spec.pdf' );
+t( 'Cloud rows and links use their original endpoint and bucket after a switch',
+    strpos( $rows['A5X_Spec.pdf'] ?? '', $original ) === 0 && strpos( $rows['legacy.pdf'] ?? '', $original ) === 0
+    && ( ISXM_Tools::server_url_map( $site_link )[ $site_link ] ?? null ) === $rows['A5X_Spec.pdf'] );
+$back = ISXM_Tools::restore_server_file( $folder . 'A5X_Spec.pdf' );
+ISXM_Tools::forget_server_file( [], $folder . 'A7X_Spec.pdf' );
+$http = array_column( $GLOBALS['isxm_t']['http'], 'url', 'method' );
+t( 'Restore and delete both address the original bucket over its original endpoint',
+    $back === true && strpos( $http['GET'] ?? '', $original ) === 0 && strpos( $http['DELETE'] ?? '', $original ) === 0 );
+
+group( 'Large Media Library folder listing' );
+cloud_fixture();
+$upload_dir = 'wp-content/uploads/cloud-list';
+wp_mkdir_p( ABSPATH . $upload_dir );
+$db = $GLOBALS['wpdb'];
+for ( $id = 1; $id <= 505; $id++ ) {
+    $name = "photo-$id.jpg";
+    $file = 'cloud-list/' . $name;
+    isxm_test_add_post( $id, [] );
+    update_post_meta( $id, '_wp_attached_file', $file );
+    update_post_meta( $id, ISXM_Offload::META_KEY, [ 'bucket' => 'media', 'endpoint' => "http://127.0.0.1:$port", 'base_key' => 'cloud-list/', 'files' => [ $name ] ] );
+    $db->insert( $db->postmeta, [ 'post_id' => $id, 'meta_key' => '_wp_attached_file', 'meta_value' => $file ] );
+}
+$rows = ISXM_Tools::cloud_rows( $upload_dir );
+t( 'Listing includes attachment files after the 500th row', count( $rows ) === 505 && end( $rows )['name'] === 'photo-505.jpg' );
+t( 'Search still limits candidates', count( ISXM_Tools::cloud_rows( $upload_dir, 'photo' ) ) === 500 );
+t( 'An attachment beyond the search cap reserves its name and blocks a folder copy',
+    ISXM_Tools::cloud_target_exists( false, $upload_dir . '/photo-505.jpg', false )
+    && $blocked( ISXM_Tools::cloud_folder_guard( null, $upload_dir ) ) );
+@rmdir( ABSPATH . $upload_dir );
 
 function fake_log( $log ) {
     return array_map( function ( $l ) { return json_decode( $l, true ); }, is_file( $log ) ? file( $log ) : [] );

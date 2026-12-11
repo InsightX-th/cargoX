@@ -114,6 +114,24 @@ class ISXM_File_Manager {
         return $real;
     }
 
+    /** Resolve a missing item through the nearest existing directory in the jail. */
+    public function missing_path( $relative ) {
+        $relative = $this->normalize( $relative );
+        if ( is_wp_error( $relative ) ) return $relative;
+        if ( $relative === '' ) return $this->error( 'bad_path' );
+        $path = $this->root . $relative;
+        if ( file_exists( $path ) || is_link( $path ) ) return $this->error( 'exists' );
+        for ( $parent = dirname( $relative ); ; $parent = dirname( $parent ) ) {
+            $dir = $parent === '.' ? '' : $parent;
+            $absolute = $this->root . $dir;
+            if ( $dir !== '' && ! file_exists( $absolute ) && ! is_link( $absolute ) ) continue;
+            $resolved = $this->resolve( $dir );
+            if ( is_wp_error( $resolved ) ) return $resolved;
+            if ( ! is_dir( $resolved ) || $this->relative( $resolved ) !== $dir ) return $this->error( 'bad_path' );
+            return $path;
+        }
+    }
+
     /**
      * Absolute path of an item itself (a symlink is the link, not its
      * target), with its parent folder resolved inside the root. Every change
@@ -446,7 +464,7 @@ class ISXM_File_Manager {
         if ( is_wp_error( $ok ) ) return $ok;
         $target = $this->target( $parent, $name );
         if ( is_wp_error( $target ) ) return $target;
-        if ( file_exists( $target ) || is_link( $target ) ) return $this->error( 'exists' );
+        if ( $this->occupied( $target ) ) return $this->error( 'exists' );
         if ( @file_put_contents( $target, '' ) === false ) return $this->error( 'failed' );
         @chmod( $target, 0644 );
         $relative = $this->relative( $target );
@@ -457,7 +475,7 @@ class ISXM_File_Manager {
     public function make_dir( $parent, $name ) {
         $target = $this->target( $parent, $name );
         if ( is_wp_error( $target ) ) return $target;
-        if ( file_exists( $target ) ) return $this->error( 'exists' );
+        if ( $this->occupied( $target, true ) ) return $this->error( 'exists' );
         if ( ! @mkdir( $target, 0755 ) ) return $this->error( 'failed' );
         return $this->relative( $target );
     }
@@ -474,7 +492,7 @@ class ISXM_File_Manager {
         if ( is_wp_error( $target ) ) return $target;
         // A link is never written through (a cross-device move copies into its target).
         if ( is_dir( $target ) || is_link( $target ) ) return $this->error( 'exists' );
-        if ( file_exists( $target ) && ! $replace ) return $this->error( 'exists' );
+        if ( ! $replace && $this->occupied( $target ) ) return $this->error( 'exists' );
         $mover = $mover ?? function ( $from, $to ) { return is_uploaded_file( $from ) && move_uploaded_file( $from, $to ); };
         if ( ! $mover( $tmp, $target ) ) return $this->error( 'failed' );
         @chmod( $target, 0644 );
@@ -495,6 +513,8 @@ class ISXM_File_Manager {
         if ( is_wp_error( $ok ) ) return $ok;
         $ok = $this->code_guard( $from );
         if ( is_wp_error( $ok ) ) return $ok;
+        $guard = $this->cloud_folder_guard( $from );
+        if ( is_wp_error( $guard ) ) return $guard;
         return $this->relocate( $from, $this->target( $this->relative( dirname( $from ) ), $name ) );
     }
 
@@ -506,6 +526,8 @@ class ISXM_File_Manager {
         if ( is_wp_error( $ok ) ) return $ok;
         $ok = $this->code_guard( $from );
         if ( is_wp_error( $ok ) ) return $ok;
+        $guard = $this->cloud_folder_guard( $from );
+        if ( is_wp_error( $guard ) ) return $guard;
         $to = $this->target( $parent, basename( $from ) );
         if ( ! is_wp_error( $to ) && strpos( $to . '/', $from . '/' ) === 0 ) return $this->error( 'into_itself' );
         return $this->relocate( $from, $to );
@@ -539,10 +561,12 @@ class ISXM_File_Manager {
         if ( is_wp_error( $from ) ) return $from;
         $to = $this->target( $parent, $name ?? basename( $from ) );
         if ( is_wp_error( $to ) ) return $to;
-        if ( file_exists( $to ) || is_link( $to ) ) return $this->error( 'exists' );
+        if ( $this->occupied( $to, is_dir( $from ) ) ) return $this->error( 'exists' );
         if ( strpos( $to . '/', rtrim( $from, '/' ) . '/' ) === 0 ) return $this->error( 'into_itself' );
         $ok = $this->copyable( $from );
         if ( is_wp_error( $ok ) ) return $ok;
+        $guard = $this->cloud_folder_guard( $from );
+        if ( is_wp_error( $guard ) ) return $guard;
         if ( ! $this->copy_tree( $from, $to ) ) {
             $this->remove( $to );
             return $this->error( 'failed' );
@@ -561,7 +585,7 @@ class ISXM_File_Manager {
         $dir  = dirname( $from );
         for ( $i = 1; $i < 100; $i++ ) {
             $try = $stem . ' copy' . ( $i > 1 ? ' ' . $i : '' ) . $ext;
-            if ( ! file_exists( $dir . '/' . $try ) ) return $this->copy( $relative, $this->relative( $dir ), $try );
+            if ( ! $this->occupied( $dir . '/' . $try, is_dir( $from ) ) ) return $this->copy( $relative, $this->relative( $dir ), $try );
         }
         return $this->error( 'exists' );
     }
@@ -648,9 +672,20 @@ class ISXM_File_Manager {
         return is_wp_error( $ok ) ? $ok : $target;
     }
 
+    private function occupied( $path, $directory = false ) {
+        return file_exists( $path ) || is_link( $path )
+            || apply_filters( 'isxfm_cloud_exists', false, $this->relative( $path ), $directory );
+    }
+
+    private function cloud_folder_guard( $path ) {
+        return is_dir( $path ) && ! is_link( $path )
+            ? apply_filters( 'isxfm_cloud_folder_guard', null, $this->relative( $path ) )
+            : null;
+    }
+
     private function relocate( $from, $to ) {
         if ( is_wp_error( $to ) ) return $to;
-        if ( file_exists( $to ) || is_link( $to ) ) return $this->error( 'exists' );
+        if ( $this->occupied( $to, is_dir( $from ) && ! is_link( $from ) ) ) return $this->error( 'exists' );
         $old = $this->files_in( $from );
         if ( ! @rename( $from, $to ) ) return $this->error( 'failed' );
         // New names first (they go up), then the old ones are let go.

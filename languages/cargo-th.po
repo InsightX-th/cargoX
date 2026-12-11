@@ -2589,6 +2589,14 @@ msgstr "อยู่บน bucket อย่างเดียว"
 msgid "Brought back to the server"
 msgstr "ดึงกลับมาไว้บนเซิร์ฟเวอร์แล้ว"
 
-#: includes/class-isxm-file-manager-admin.php
-msgid "This folder holds files stored on the bucket only. Bring them back to the server first, then rename or move it."
-msgstr "โฟลเดอร์นี้มีไฟล์ที่อยู่บน bucket อย่างเดียว ให้ดึงไฟล์กลับมาไว้บนเซิร์ฟเวอร์ก่อน แล้วค่อยเปลี่ยนชื่อหรือย้าย"
+#: includes/class-isxm-tools.php
+msgid "This folder holds files stored on the bucket only. Bring them back to the server first."
+msgstr "โฟลเดอร์นี้มีไฟล์ที่อยู่บน bucket อย่างเดียว ให้ดึงไฟล์กลับมาไว้บนเซิร์ฟเวอร์ก่อน"
+
+#: includes/class-isxm-tools.php
+msgid "Could not restore this file to its original path."
+msgstr "ดึงไฟล์กลับไปยังตำแหน่งเดิมไม่ได้"
+
+#: includes/class-isxm-tools.php
+msgid "Invalid path."
+msgstr "ตำแหน่งไฟล์ไม่ถูกต้อง"

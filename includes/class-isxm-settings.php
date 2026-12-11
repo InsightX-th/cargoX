@@ -451,11 +451,16 @@ class ISXM_Settings {
         // Records written before `endpoint` was tracked, and records that
         // simply point at the live destination, use the configured answer
         // (which is also the only one that may use the CDN domain).
-        if ( $bucket === '' || $endpoint === '' || ( $bucket === $s['bucket'] && $endpoint === $s['endpoint'] ) ) {
+        $default_aws = array_key_exists( 'endpoint', $info ) && $endpoint === '' && ! empty( $info['region'] );
+        if ( $bucket === '' || ( $endpoint === '' && ! $default_aws )
+            || ( $bucket === $s['bucket'] && $endpoint === $s['endpoint'] && ( ! $default_aws || $info['region'] === $s['region'] ) ) ) {
             return self::public_base_url();
         }
 
         $scheme = ( strpos( $endpoint, 'http://' ) === 0 ) ? 'http' : ( $s['force_https'] ? 'https' : self::site_scheme() );
+        if ( $default_aws ) {
+            return $scheme . '://' . $bucket . '.s3.' . $info['region'] . '.amazonaws.com';
+        }
         $host   = preg_replace( '#^https?://#', '', untrailingslashit( $endpoint ) );
 
         return ! empty( $info['path_style'] )
