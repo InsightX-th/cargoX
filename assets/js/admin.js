@@ -486,6 +486,9 @@
               : "unknown";
           connections[slug].statusMessage = res.data.message;
 
+          $card
+            .find(".isxs-conn-disconnect-btn")
+            .prop("hidden", !willHaveSecret && data.access_key === "");
           renderConnBadge($badge, slug);
           $card.toggleClass("is-unconfigured", !res.data.configured);
           updateProviderPickerState(slug, !!res.data.connected);
@@ -526,6 +529,62 @@
       })
       .always(() => {
         $btn.prop("disabled", false).text(cfg.i18n.connSave);
+      });
+  });
+
+  // Forget one provider's keys. Endpoint/region/bucket stay on the card
+  // (and on the server): delivered media URLs are built from them.
+  $(".isxs-conn-disconnect-btn").on("click", async (e) => {
+    const $btn = $(e.currentTarget);
+    const $card = $btn.closest(".isxs-connection-card");
+    const slug = $card.data("provider");
+    const label = (connections[slug] && connections[slug].label) || slug;
+    if (
+      !(await confirmModal({
+        title: fmt(i18n.disconnectTitle, label),
+        text: i18n.disconnectBody,
+      }))
+    ) {
+      return;
+    }
+
+    const $buttons = $card.find(".isxs-card-foot .isxs-btn");
+    $buttons.prop("disabled", true);
+    $.post(cfg.ajaxUrl, {
+      action: "isxs_disconnect",
+      nonce: cfg.nonce,
+      provider: slug,
+    })
+      .done((res) => {
+        if (!res || !res.success) {
+          showToast((res && res.data && res.data.message) || i18n.error, true);
+          return;
+        }
+        cfg.nonce = res.data.nonce;
+        $card.find(".isxs-conn-access-key").val("");
+        maskSecretField($card.find(".isxs-conn-secret-key"), false);
+        $btn.prop("hidden", true);
+
+        connections[slug] = Object.assign(connections[slug] || {}, {
+          configured: false,
+          status: "unknown",
+          statusMessage: "",
+        });
+        renderConnBadge($card.find("[data-conn-badge]"), slug);
+        $card.addClass("is-unconfigured");
+        updateProviderPickerState(slug, false);
+        if ($("#isxs-provider").val() === slug) {
+          renderConnBadge($("#isxs-dest-status-badge"), slug);
+        }
+        resetToolsUI();
+        showToast(res.data.message);
+      })
+      .fail((xhr) => {
+        const expired = xhr && (xhr.status === 403 || xhr.status === 401);
+        showToast(expired ? i18n.sessionExpired : i18n.error, true);
+      })
+      .always(() => {
+        $buttons.prop("disabled", false);
       });
   });
 

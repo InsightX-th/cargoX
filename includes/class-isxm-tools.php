@@ -70,6 +70,7 @@ class ISXM_Tools {
         add_action( 'wp_ajax_isxs_save_settings', [ $this, 'ajax_save_settings' ] );
         add_action( 'wp_ajax_isxs_reoptimize', [ $this, 'ajax_reoptimize' ] );
         add_action( 'wp_ajax_isxs_save_connection', [ $this, 'ajax_save_connection' ] );
+        add_action( 'wp_ajax_isxs_disconnect', [ $this, 'ajax_disconnect' ] );
         add_action( 'wp_ajax_isxs_source_folders', [ $this, 'ajax_source_folders' ] );
         add_action( 'wp_ajax_isxs_server_folders', [ $this, 'ajax_server_folders' ] );
         add_action( 'wp_ajax_isxs_stats', [ $this, 'ajax_stats' ] );
@@ -1795,6 +1796,23 @@ class ISXM_Tools {
             // the one place with no nonce refresh at all, so on a page left
             // open overnight it simply stopped connecting.
             'nonce'               => wp_create_nonce( self::NONCE_ACTION ),
+        ] );
+    }
+
+    /**
+     * Forget one provider's keys (Connections tab, "Disconnect").
+     */
+    public function ajax_disconnect() {
+        $this->guard();
+
+        $provider = isset( $_POST['provider'] ) ? sanitize_key( wp_unslash( $_POST['provider'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification -- checked in guard()
+        $result   = ISXM_Connections::disconnect( $provider );
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( [ 'message' => $result->get_error_message() ] );
+        }
+        wp_send_json_success( [
+            'message' => __( 'Disconnected', 'cargo' ),
+            'nonce'   => wp_create_nonce( self::NONCE_ACTION ),
         ] );
     }
 

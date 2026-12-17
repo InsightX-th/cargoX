@@ -269,6 +269,23 @@ class ISX_Destinations {
 	}
 
 	/**
+	 * Forget one provider's keys. Endpoint, region, bucket and folder are kept,
+	 * so reconnecting only needs the keys again.
+	 *
+	 * @param string $slug
+	 * @return void
+	 */
+	public static function disconnect( $slug ) {
+		$stored = get_option( self::OPTION_KEY, array() );
+		if ( ! is_array( $stored ) || ! isset( $stored[ $slug ] ) || ! is_array( $stored[ $slug ] ) ) {
+			return;
+		}
+		$stored[ $slug ]['access_key'] = '';
+		$stored[ $slug ]['secret_key'] = '';
+		update_option( self::OPTION_KEY, $stored );
+	}
+
+	/**
 	 * Data for JS localize. Never exposes the real secret.
 	 *
 	 * @return array

@@ -445,6 +445,7 @@
   margin-top: 8px;
 }
 /* .isxs-btn sets display, which would beat [hidden]. */
+.isxs-card-foot .isxs-btn[hidden],
 .isxs-status-action .isxs-btn[hidden] {
   display: none;
 }

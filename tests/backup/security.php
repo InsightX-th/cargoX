@@ -86,7 +86,7 @@ foreach ( $mm as $m ) {
 $guarded = array(
 	'isx_export_start' => 'export', 'isx_list_tables' => 'export', 'isx_download' => 'export', 'isx_log_poll' => 'export',
 	'isx_backups_list' => 'export', 'isx_backups_delete' => 'export', 'isx_backups_list_content' => 'export', 'isx_backups_verify' => 'export',
-	'isx_storage_save' => 'export', 'isx_storage_dir_save' => 'export', 'isx_schedule_save' => 'export', 'isx_cleanup_uploads' => 'export',
+	'isx_storage_save' => 'export', 'isx_storage_disconnect' => 'export', 'isx_storage_dir_save' => 'export', 'isx_schedule_save' => 'export', 'isx_cleanup_uploads' => 'export',
 	'isx_direct_download_save' => 'export', // + manage_options, see H9
 	'isx_import_create' => 'import', 'isx_import_chunk' => 'import', 'isx_backups_restore' => 'import',
 	'isx_storage_import_list' => 'import', 'isx_storage_import_prepare' => 'import',
@@ -98,7 +98,7 @@ $by_secret = array( 'isx_run', 'isx_job_cancel', 'isx_import_decrypt' );
 $by_nonce  = array( 'isx_client_log' );          // log lines only
 $by_token  = array( 'isx_reset_password_reveal' ); // one-time token + capability
 
-t( 'A1 27 handlers registered, every one of them classified here', count( $mm ) === 27 && ! array_diff( array_keys( $actions ), array_merge( array_keys( $guarded ), $by_secret, $by_nonce, $by_token ) ), json_encode( array_diff( array_keys( $actions ), array_merge( array_keys( $guarded ), $by_secret, $by_nonce, $by_token ) ) ) );
+t( 'A1 28 handlers registered, every one of them classified here', count( $mm ) === 28 && ! array_diff( array_keys( $actions ), array_merge( array_keys( $guarded ), $by_secret, $by_nonce, $by_token ) ), json_encode( array_diff( array_keys( $actions ), array_merge( array_keys( $guarded ), $by_secret, $by_nonce, $by_token ) ) ) );
 sort( $nopriv );
 t( 'A2 only the job runner, cancel and client log are open to logged-out requests', $nopriv === array( 'isx_client_log', 'isx_job_cancel', 'isx_run' ), json_encode( $nopriv ) );
 foreach ( $guarded as $action => $cap ) {
@@ -111,6 +111,21 @@ foreach ( $by_secret as $action ) {
 	$body = isx_method_body( $ADMIN, $actions[ $action ] );
 	t( "A4 $action compares the job secret in constant time", strpos( $body, "hash_equals( (string) \$job->get( 'secret' )" ) !== false );
 }
+$dis = isx_method_body( $ADMIN, 'ajax_storage_disconnect' );
+t( 'A4b disconnect is admin-only, refuses a running export, and sweeps uploads before deleting the keys',
+	strpos( $dis, 'self::require_admin(' ) !== false && strpos( $dis, 'self::require_admin(' ) < strpos( $dis, 'ISX_Job::running(' )
+	&& strpos( $dis, 'ISX_Job::running(' ) < strpos( $dis, 'sweep_orphaned_uploads(' ) && strpos( $dis, 'sweep_orphaned_uploads(' ) < strpos( $dis, 'ISX_Destinations::disconnect(' ) );
+$out = isx_sub( 'define( "ABSPATH", "/" );
+function __( $s ) { return $s; } function wp_salt() { return "s"; }
+function get_option( $k, $d = false ) { return $GLOBALS["v"] ?? $d; } function update_option( $k, $v ) { $GLOBALS["v"] = $v; return true; }
+require ' . var_export( $MODULE . '/includes/class-isx-destinations.php', true ) . ';
+$slugs = array_keys( ISX_Destinations::providers() ); list( $a, $b ) = $slugs;
+$c = array( "endpoint" => "https://s3.test", "region" => "r", "bucket" => "bk", "prefix" => "p", "access_key" => "AK", "secret_key" => "SK", "path_style" => true );
+$v = array( $a => $c, $b => $c );
+ISX_Destinations::disconnect( $a ); ISX_Destinations::disconnect( "nope" );
+$g = ISX_Destinations::get( $a );
+echo json_encode( array( ISX_Destinations::is_configured( $a ), $g["access_key"] . $g["secret_key"], $g["bucket"], $g["endpoint"], $g["prefix"], ISX_Destinations::is_configured( $b ), count( $v ) ) );' );
+t( 'A4c disconnect deletes only that provider\'s keys', $out === json_encode( array( false, '', 'bk', 'https://s3.test', 'p', true, 2 ) ), $out );
 t( 'A5 the client log needs a valid nonce', strpos( isx_method_body( $ADMIN, $actions['isx_client_log'] ), 'check_ajax_referer( self::NONCE' ) !== false );
 $guard = isx_method_body( $ADMIN, 'guard' );
 t( 'A6 guard() checks capability, file-mods and nonce, in that order', strpos( $guard, 'current_user_can' ) < strpos( $guard, 'DISALLOW_FILE_MODS' ) && strpos( $guard, 'DISALLOW_FILE_MODS' ) < strpos( $guard, 'check_ajax_referer' ) );

@@ -165,6 +165,22 @@ foreach ( array( 404 => 'isxs_no_bucket', 403 => 'isxs_forbidden', 301 => 'isxs_
 $bad = new ISXM_Client( array( 'bucket' => '' ) );
 t( 'H6 missing bucket → not configured, no request', is_wp_error( $bad->test_connection() ) );
 
+// Disconnect: the keys go, everything delivered URLs are built from stays.
+isxm_test_configure( array(), array( 'cdn_domain' => 'cdn.example.test', 'deliver_enabled' => true ) );
+$info   = array( 'bucket' => 'media', 'endpoint' => 'https://s3.example.test', 'region' => 'us-east-1', 'path_style' => true, 'base_key' => 'x/', 'files' => array( 'a.jpg' ) );
+$before = ISXM_Offload::build_remote_url( $info, 'a.jpg' );
+ISXM_Connections::save_status( 'custom', 'ok', 'fine' );
+t( 'H6a disconnect() of an unknown provider is refused', is_wp_error( ISXM_Connections::disconnect( 'nope' ) ) );
+$job = ISXM_Job::start( 'offload', 1 );
+t( 'H6b disconnect() is refused while a job uses the provider', is_wp_error( ISXM_Connections::disconnect( 'custom' ) ) && ISXM_Settings::is_configured() );
+$job->state = ISXM_Job::STATE_DONE;
+$job->save();
+t( 'H6c disconnect() works once the job is done', ISXM_Connections::disconnect( 'custom' ) === true );
+$raw = get_option( 'isxs_connections' );
+t( 'H6d both keys are gone from the database', $raw['custom']['access_key'] === '' && $raw['custom']['secret_key'] === '' && ! ISXM_Settings::is_configured() );
+t( 'H6e the old test result is gone', ISXM_Connections::status( 'custom' )['state'] === 'unknown' );
+t( 'H6f offloaded media keeps its URL (CDN included)', strpos( $before, 'https://cdn.example.test/' ) === 0 && ISXM_Offload::build_remote_url( $info, 'a.jpg' ) === $before, ISXM_Offload::build_remote_url( $info, 'a.jpg' ) );
+
 isxm_test_configure( array( 'path_style' => false, 'endpoint' => 'https://nyc3.digitaloceanspaces.com' ) );
 $c = new ISXM_Client();
 $c->delete_object( 'dir/ไฟล์ ภาพ+1.jpg' );

@@ -134,6 +134,11 @@
   font-weight: 600;
 }
 
+/* WP's .button sets display, which would beat the hidden attribute. */
+.isx-btn[hidden] {
+  display: none;
+}
+
 .isx-btn.isx-btn-outline:hover {
   background: var(--isx-accent-soft);
   border-color: var(--isx-accent-hover);

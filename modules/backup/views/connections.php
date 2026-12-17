@@ -84,6 +84,7 @@ $isx_destinations = ISX_Destinations::all();
 
 				<div class="isx-actions">
 					<button type="button" class="button button-primary isx-btn isx-save"><?php esc_html_e( 'Save', 'insightx-backup' ); ?></button>
+					<button type="button" class="button isx-btn isx-btn-outline isx-disconnect"<?php echo $isx_config['access_key'] !== '' || $isx_config['secret_key'] !== '' ? '' : ' hidden'; ?>><?php esc_html_e( 'Disconnect', 'insightx-backup' ); ?></button>
 				</div>
 			</div>
 		<?php endforeach; ?>

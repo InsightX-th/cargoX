@@ -2647,3 +2647,27 @@ msgstr "ปลายทางหรือการตั้งค่า URL เ�
 #, php-format
 msgid "Kept on the server because a matching bucket copy or a safe local path could not be confirmed: %s"
 msgstr "เก็บ %s ไว้บนเซิร์ฟเวอร์เพราะยืนยันสำเนาบน bucket ที่ตรงกันหรือตำแหน่งไฟล์ที่อนุญาตไม่ได้"
+
+#: includes/class-isxm-admin.php
+msgid "Disconnect"
+msgstr "ยกเลิกการเชื่อมต่อ"
+
+#: includes/class-isxm-tools.php
+msgid "Disconnected"
+msgstr "ยกเลิกการเชื่อมต่อแล้ว"
+
+#: includes/class-isxm-connections.php
+msgid "A job is using this provider — stop it before disconnecting"
+msgstr "มีงานที่กำลังใช้ผู้ให้บริการนี้อยู่ หยุดงานก่อนแล้วค่อยยกเลิกการเชื่อมต่อ"
+
+#: includes/class-isxm-admin.php
+msgid "Disconnect %s?"
+msgstr "ยกเลิกการเชื่อมต่อ %s ใช่ไหม?"
+
+#: includes/class-isxm-admin.php
+msgid "The saved Access Key and Secret Key will be deleted from this site. Endpoint, Region and Bucket are kept, files on the bucket are not deleted, and media already offloaded keeps its current URLs."
+msgstr "ระบบจะลบ Access Key และ Secret Key ที่บันทึกไว้ในเว็บนี้ ส่วน Endpoint, Region และ Bucket ยังอยู่ ไฟล์บน bucket ไม่ถูกลบ และสื่อที่ offload แล้วยังใช้ URL เดิม"
+
+#: includes/class-isxm-admin.php
+msgid "Until you reconnect, new uploads stay on the server, protected WooCommerce downloads that exist only on the bucket may not download, and deleting media leaves its files on the bucket."
+msgstr "ระหว่างที่ยังไม่เชื่อมต่อใหม่ ไฟล์ที่อัปโหลดจะอยู่บนเซิร์ฟเวอร์ ไฟล์ดาวน์โหลด WooCommerce แบบป้องกันที่เหลือเฉพาะบน bucket อาจโหลดไม่ได้ และถ้าลบสื่อ ไฟล์บน bucket จะค้างอยู่"

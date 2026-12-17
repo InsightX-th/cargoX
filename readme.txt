@@ -4,7 +4,7 @@ Tags: offload, s3, minio, cloudflare r2, digitalocean spaces, cdn, migrate, medi
 Requires at least: 7.0
 Tested up to: 7.1.5
 Requires PHP: 7.4
-Stable tag: 1.1.18
+Stable tag: 1.1.19
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -53,6 +53,8 @@ CargoX จัดเก็บสื่อ WordPress และไฟล์ใน�
 * **WooCommerce** — จัดการไฟล์สินค้าดาวน์โหลดและเสิร์ฟผ่าน signed URL อายุสั้น
 * **คู่มือการใช้งาน** — เมนูคู่มือภาษาไทยพร้อมภาพหน้าจอ ตั้งแต่เชื่อมต่อ Storage จนถึงสำรองข้อมูลและแก้ปัญหา
 * **WP-CLI** — ตรวจสถานะ สั่งงาน และควบคุม Job ชุดเดียวกับหน้า Admin รองรับ external cron
+
+ยกเลิกการเชื่อมต่อได้ทั้งหน้า Connections ของ Offload และของสำรองข้อมูล ระบบลบเฉพาะ Access Key และ Secret Key ไฟล์บน bucket และ URL ของสื่อที่ offload แล้วไม่เปลี่ยน
 
 Secret Key ใช้ AES-256-GCM เมื่อ OpenSSL รองรับ และยังอ่านข้อมูลเดิมแบบ AES-256-CBC ได้
 
@@ -151,6 +153,7 @@ Remove Local Media ทำงานหลัง Offload สำเร็จ ส่
 
 * `wp isxm status` — สรุปสถานะ Media Library
 * `wp isxm connection test minio` — ทดสอบ provider ที่บันทึกไว้
+* `wp isxm connection remove minio` — ยกเลิกการเชื่อมต่อ ลบ Access Key และ Secret Key
 * `wp isxm job start offload` — เริ่มงานตามการ์ด Offload ใน Admin
 * `wp isxm job list` — ดูสถานะงาน
 * `wp isxm job pause offload` — หยุดพัก

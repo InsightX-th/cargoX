@@ -191,6 +191,10 @@ class ISXM_Admin {
                 'connOk'            => __( 'Connected successfully', 'cargo' ),
                 'connFailed'        => __( 'Connection failed', 'cargo' ),
                 'connUntested'      => __( 'Connection not tested yet', 'cargo' ),
+                /* translators: %s: storage provider name */
+                'disconnectTitle'   => __( 'Disconnect %s?', 'cargo' ),
+                'disconnectBody'    => __( 'The saved Access Key and Secret Key will be deleted from this site. Endpoint, Region and Bucket are kept, files on the bucket are not deleted, and media already offloaded keeps its current URLs.', 'cargo' )
+                    . "\n\n" . __( 'Until you reconnect, new uploads stay on the server, protected WooCommerce downloads that exist only on the bucket may not download, and deleting media leaves its files on the bucket.', 'cargo' ),
                 'noBucket'          => __( '%s · (no bucket set)', 'cargo' ),
                 'sampleProduct'     => __( 'product-name', 'cargo' ),
                 'sampleTheme'       => __( 'theme-name', 'cargo' ),
@@ -851,6 +855,7 @@ class ISXM_Admin {
                     <?php $this->toggle( 'send_public_acl', $config['send_public_acl'], __( 'Send ACL public-read', 'cargo' ), __( 'Turn on if the bucket supports ACLs. Turn off if the bucket already has a public-read policy', 'cargo' ) ); ?>
                 </div>
                 <div class="isxs-card-foot">
+                    <button type="button" class="isxs-btn isxs-btn-danger isxs-conn-disconnect-btn"<?php echo $has_secret || $config['access_key'] !== '' ? '' : ' hidden'; ?>><?php esc_html_e( 'Disconnect', 'cargo' ); ?></button>
                     <button type="button" class="isxs-btn isxs-btn-primary isxs-conn-save-btn"><?php esc_html_e( 'Save', 'cargo' ); ?></button>
                 </div>
             </div>

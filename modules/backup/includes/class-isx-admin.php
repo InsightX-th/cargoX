@@ -112,6 +112,7 @@ class ISX_Admin {
 		add_action( 'wp_ajax_isx_backups_verify', array( __CLASS__, 'ajax_backups_verify' ) );
 
 		add_action( 'wp_ajax_isx_storage_save', array( __CLASS__, 'ajax_storage_save' ) );
+		add_action( 'wp_ajax_isx_storage_disconnect', array( __CLASS__, 'ajax_storage_disconnect' ) );
 		add_action( 'wp_ajax_isx_storage_dir_save', array( __CLASS__, 'ajax_storage_dir_save' ) );
 		add_action( 'wp_ajax_isx_direct_download_save', array( __CLASS__, 'ajax_direct_download_save' ) );
 		add_action( 'wp_ajax_isx_storage_import_list', array( __CLASS__, 'ajax_storage_import_list' ) );
@@ -418,6 +419,9 @@ class ISX_Admin {
 			'Importing this file will overwrite the current site. Continue?' => __( 'Importing this file will overwrite the current site. Continue?', 'insightx-backup' ),
 			'Choose a provider from the "Import from" menu first' => __( 'Choose a provider from the "Import from" menu first', 'insightx-backup' ),
 			'Testing connection...' => __( 'Testing connection...', 'insightx-backup' ),
+			'Disconnecting...' => __( 'Disconnecting...', 'insightx-backup' ),
+			'Could not disconnect' => __( 'Could not disconnect', 'insightx-backup' ),
+			'Disconnect this provider? Its Access Key and Secret Key will be deleted from this site. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.' => __( 'Disconnect this provider? Its Access Key and Secret Key will be deleted from this site. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.', 'insightx-backup' ),
 			'Saved' => __( 'Saved', 'insightx-backup' ),
 			'Could not save' => __( 'Could not save', 'insightx-backup' ),
 			'Saving...' => __( 'Saving...', 'insightx-backup' ),
@@ -2572,6 +2576,34 @@ class ISX_Admin {
 				'connected' => $connected,
 			)
 		);
+	}
+
+	/**
+	 * Forget one provider's keys (Connections screen, "Disconnect").
+	 */
+	public static function ajax_storage_disconnect() {
+		self::guard( 'export' );
+		self::require_admin( 'isx_storage_disconnect' );
+
+		$slug = isset( $_POST['provider'] ) ? sanitize_key( wp_unslash( $_POST['provider'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard()
+		if ( ! isset( ISX_Destinations::providers()[ $slug ] ) ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid destination', 'insightx-backup' ) ) );
+		}
+
+		$running = ISX_Job::running( 'export', self::STALL_LIMIT );
+		if ( $running && $running->get( 'to_storage' ) === $slug ) {
+			wp_send_json_error( array( 'message' => __( 'An export to this provider is running — cancel it or wait for it to finish first', 'insightx-backup' ) ) );
+		}
+
+		// Last chance to abort uploads left half-finished on the bucket: once
+		// the keys are gone nothing can sign that request, and the parts keep
+		// costing storage.
+		if ( ISX_Destinations::is_configured( $slug ) ) {
+			ISX_Export::sweep_orphaned_uploads( false, array( $slug ) );
+		}
+
+		ISX_Destinations::disconnect( $slug );
+		wp_send_json_success( array( 'message' => __( 'Disconnected', 'insightx-backup' ) ) );
 	}
 
 	/**

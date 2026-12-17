@@ -356,6 +356,7 @@
 						if (secret !== '') {
 							$secret.val(DOTS).attr('data-has-secret', '1');
 						}
+						$block.find('.isx-disconnect').prop('hidden', false);
 						var message = (res.data && res.data.message) || t('Saved');
 						if (res.data && res.data.connected) {
 							$status.text(message).addClass('is-ok');
@@ -369,6 +370,39 @@
 				.fail(function () {
 					refreshSaveState($block);
 					$status.text(t('Could not save')).addClass('is-error');
+				});
+		});
+
+		$(document).on('click', '.isx-disconnect', function (event) {
+			event.preventDefault();
+
+			var $button = $(this);
+			var $block = $button.closest('.isx-provider-block');
+			var $status = $block.find('.isx-save-status');
+			if (!window.confirm(t('Disconnect this provider? Its Access Key and Secret Key will be deleted from this site. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.'))) {
+				return;
+			}
+
+			$block.find('.isx-actions .button').prop('disabled', true);
+			$status.text(t('Disconnecting...')).removeClass('is-ok is-error');
+
+			ISX.post('isx_storage_disconnect', { provider: $block.data('provider') })
+				.done(function (res) {
+					if (res && res.success) {
+						$block.find('[data-field="access_key"]').val('');
+						$block.find('.isx-secret').val('').attr('data-has-secret', '0');
+						$button.prop('hidden', true);
+						$status.text(res.data.message);
+					} else {
+						$status.text((res && res.data && res.data.message) || t('Could not disconnect')).addClass('is-error');
+					}
+				})
+				.fail(function () {
+					$status.text(t('Could not disconnect')).addClass('is-error');
+				})
+				.always(function () {
+					$button.prop('disabled', false);
+					refreshSaveState($block);
 				});
 		});
 	})();

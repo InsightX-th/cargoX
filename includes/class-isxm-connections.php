@@ -227,6 +227,45 @@ class ISXM_Connections {
     }
 
     /**
+     * Forget one provider's keys and test result.
+     *
+     * Endpoint, region and bucket stay: the public URL of every offloaded
+     * file is resolved against them (ISXM_Settings::public_base_url_for()),
+     * so clearing them would drop the CDN domain and break delivered media.
+     * Written directly because save_one() treats a blank secret as "keep".
+     *
+     * @param string $slug
+     * @return true|WP_Error
+     */
+    public static function disconnect( $slug ) {
+        if ( ! array_key_exists( $slug, self::providers() ) ) {
+            return new WP_Error( 'isxs_invalid_provider', __( 'Invalid provider', 'cargo' ) );
+        }
+
+        $job = ISXM_Job::running();
+        if ( $job && ! $job->is_stalled() && in_array( $slug, [ ISXM_Settings::get( 'provider' ), ISXM_Settings::get( 'source_provider' ) ], true ) ) {
+            return new WP_Error( 'isxs_job_running', __( 'A job is using this provider — stop it before disconnecting', 'cargo' ) );
+        }
+
+        $stored = get_option( self::OPTION_KEY, [] );
+        if ( is_array( $stored ) && isset( $stored[ $slug ] ) && is_array( $stored[ $slug ] ) ) {
+            $stored[ $slug ]['access_key'] = '';
+            $stored[ $slug ]['secret_key'] = '';
+            update_option( self::OPTION_KEY, $stored, true );
+        }
+
+        $status = get_option( self::STATUS_OPTION_KEY, [] );
+        if ( is_array( $status ) && isset( $status[ $slug ] ) ) {
+            unset( $status[ $slug ] );
+            update_option( self::STATUS_OPTION_KEY, $status, false );
+        }
+
+        ISXM_Settings::flush_cache();
+        ISXM_Tools::flush_stats_cache();
+        return true;
+    }
+
+    /**
      * Last known connection-test result for one provider.
      *
      * @param string $slug

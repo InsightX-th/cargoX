@@ -2,7 +2,7 @@
 
 ปลั๊กอิน WordPress สำหรับอัปโหลด Media Library และไฟล์ในโฟลเดอร์บนเซิร์ฟเวอร์ไปยัง S3-compatible storage พร้อมเสิร์ฟผ่าน Storage/CDN, ย้ายข้อมูลระหว่าง Storage, จัดการไฟล์, ย่อ PDF และสำรอง/ย้ายเว็บทั้งเว็บ (รวม InsightX Backup ไว้ในตัวแล้ว) — เดิมชื่อ **Cargo**, **InsightX AllHub** และ **InsightX Offload**
 
-เอกสารนี้อ้างอิงโค้ดเวอร์ชัน **1.1.18** ครับ ดูประวัติการเปลี่ยนแปลงทั้งหมดได้ใน [CHANGELOG.md](CHANGELOG.md)
+เอกสารนี้อ้างอิงโค้ดเวอร์ชัน **1.1.19** ครับ ดูประวัติการเปลี่ยนแปลงทั้งหมดได้ใน [CHANGELOG.md](CHANGELOG.md)
 
 ## สารบัญ
 
@@ -23,6 +23,7 @@
 
 | เวอร์ชัน | สิ่งที่เพิ่มหรือเปลี่ยน |
 | --- | --- |
+| **1.1.19** | ปุ่ม **ยกเลิกการเชื่อมต่อ** ในหน้า Connections ของ Offload และของสำรองข้อมูล ลบเฉพาะ Access Key / Secret Key · `wp isxm connection remove` ลบ Secret Key ออกจริงแล้ว |
 | **1.1.18** | แยก Log สำรองข้อมูลเป็นฝั่งเบราว์เซอร์และเซิร์ฟเวอร์ พร้อมจับคู่เหตุการณ์ดาวน์โหลด `.wpress` ด้วย `download_id` |
 | **1.1.17** | ลบสำเนาบนเซิร์ฟเวอร์จากโฟลเดอร์เร็วขึ้นมาก: ตรวจด้วยรายการไฟล์บน bucket (หน้าละ 1,000 ไฟล์ เทียบขนาด + MD5) แทนการดาวน์โหลดทีละไฟล์ · แก้แถบความคืบหน้าค้าง 0% ระหว่างตรวจ |
 | **1.1.16** | เพิ่มโหมดลบสำเนาบนเซิร์ฟเวอร์จากโฟลเดอร์ในการ์ดลบไฟล์ ตรวจไฟล์บน bucket ก่อนลบ และสรุปจำนวนไฟล์ที่ลบ พื้นที่ที่คืน และไฟล์ที่ข้าม |
@@ -110,6 +111,8 @@
 ### 1. Connections — เชื่อมต่อ Storage
 
 เลือก provider แล้วกรอก Endpoint, Bucket, Region, Access Key ID และ Secret Access Key จากนั้นบันทึกเพื่อทดสอบการเชื่อมต่อ แต่ละ provider มีค่าการเชื่อมต่อที่บันทึกแยกกัน
+
+กด **ยกเลิกการเชื่อมต่อ** เพื่อลบ Access Key และ Secret Key ออกจากเว็บ (หน้าการเชื่อมต่อของสำรองข้อมูลมีปุ่มเดียวกัน) ส่วน Endpoint, Region และ Bucket ยังอยู่ ไฟล์บน bucket ไม่ถูกลบ และสื่อที่ offload แล้วยังใช้ URL เดิม ระหว่างที่ยังไม่เชื่อมต่อใหม่ ไฟล์ใหม่จะอยู่บนเซิร์ฟเวอร์ ไฟล์ดาวน์โหลด WooCommerce แบบป้องกันที่เหลือเฉพาะบน bucket อาจโหลดไม่ได้ และการลบสื่อจะไม่ลบไฟล์บน bucket
 
 - ตั้งค่า Path-style และ Public ACL ให้เหมาะกับผู้ให้บริการ
 - การบันทึก connection ไม่ได้เปลี่ยน provider ปลายทางโดยอัตโนมัติ ต้องเลือกในแท็บ Media ด้วย
@@ -280,6 +283,7 @@ wp isxm connection list
 wp isxm connection get minio
 wp isxm connection set minio --endpoint="https://s3.example.com" --bucket="my-bucket" --region="us-east-1" --access-key="KEY" --secret-key="SECRET" --path-style=1
 wp isxm connection test minio
+wp isxm connection remove minio   # ลบ Access Key / Secret Key เก็บ Endpoint และ Bucket ไว้
 ```
 
 แทน `KEY` และ `SECRET` ด้วยข้อมูลของคุณ การตั้งค่า connection ผ่าน CLI ไม่ได้เปลี่ยน provider ปลายทางที่เลือกใน Media

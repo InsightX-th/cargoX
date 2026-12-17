@@ -169,8 +169,9 @@ class ISXM_CLI_Connection {
     }
 
     /**
-     * Clear a provider's connection (endpoint/region/bucket/keys reset back
-     * to empty/defaults). Does not affect other providers, and doesn't
+     * Disconnect a provider: delete its access key and secret key. Endpoint,
+     * region and bucket are kept, because the URLs of media already offloaded
+     * are built from them. Does not affect other providers, and doesn't
      * change which provider is currently selected as destination/source —
      * do that from the Storage/Migrate tabs (or re-run `set` here) after
      * clearing, if needed.
@@ -189,18 +190,13 @@ class ISXM_CLI_Connection {
      */
     public function remove( $args, $assoc_args ) {
         $slug = $this->validate_provider( $args[0] );
-        WP_CLI::confirm( sprintf( 'Clear the "%s" connection?', $slug ), $assoc_args );
+        WP_CLI::confirm( sprintf( 'Delete the saved keys of the "%s" connection?', $slug ), $assoc_args );
 
-        ISXM_Connections::save_one( $slug, [
-            'endpoint'        => '',
-            'region'          => '',
-            'bucket'          => '',
-            'access_key'      => '',
-            'secret_key'      => '',
-            'path_style'      => false,
-            'send_public_acl' => false,
-        ] );
-        WP_CLI::success( sprintf( 'Connection "%s" cleared.', $slug ) );
+        $result = ISXM_Connections::disconnect( $slug );
+        if ( is_wp_error( $result ) ) {
+            WP_CLI::error( $result->get_error_message() );
+        }
+        WP_CLI::success( sprintf( 'Connection "%s" disconnected.', $slug ) );
     }
 
     /**
