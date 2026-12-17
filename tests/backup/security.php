@@ -125,7 +125,7 @@ $v = array( $a => $c, $b => $c );
 ISX_Destinations::disconnect( $a ); ISX_Destinations::disconnect( "nope" );
 $g = ISX_Destinations::get( $a );
 echo json_encode( array( ISX_Destinations::is_configured( $a ), $g["access_key"] . $g["secret_key"], $g["bucket"], $g["endpoint"], $g["prefix"], ISX_Destinations::is_configured( $b ), count( $v ) ) );' );
-t( 'A4c disconnect deletes only that provider\'s keys', $out === json_encode( array( false, '', 'bk', 'https://s3.test', 'p', true, 2 ) ), $out );
+t( 'A4c disconnect deletes everything stored for that provider, and only that one', $out === json_encode( array( false, '', '', '', '', true, 1 ) ), $out );
 t( 'A5 the client log needs a valid nonce', strpos( isx_method_body( $ADMIN, $actions['isx_client_log'] ), 'check_ajax_referer( self::NONCE' ) !== false );
 $guard = isx_method_body( $ADMIN, 'guard' );
 t( 'A6 guard() checks capability, file-mods and nonce, in that order', strpos( $guard, 'current_user_can' ) < strpos( $guard, 'DISALLOW_FILE_MODS' ) && strpos( $guard, 'DISALLOW_FILE_MODS' ) < strpos( $guard, 'check_ajax_referer' ) );

@@ -2665,9 +2665,13 @@ msgid "Disconnect %s?"
 msgstr "ยกเลิกการเชื่อมต่อ %s ใช่ไหม?"
 
 #: includes/class-isxm-admin.php
-msgid "The saved Access Key and Secret Key will be deleted from this site. Endpoint, Region and Bucket are kept, files on the bucket are not deleted, and media already offloaded keeps its current URLs."
-msgstr "ระบบจะลบ Access Key และ Secret Key ที่บันทึกไว้ในเว็บนี้ ส่วน Endpoint, Region และ Bucket ยังอยู่ ไฟล์บน bucket ไม่ถูกลบ และสื่อที่ offload แล้วยังใช้ URL เดิม"
+msgid "The saved keys will be deleted from this site and every field on this card will be cleared — note down the Endpoint, Region and Bucket if you plan to reconnect. Files on the bucket are not deleted, and media already offloaded keeps its current URLs."
+msgstr "ระบบจะลบ key ที่บันทึกไว้ในเว็บนี้และล้างทุกช่องในการ์ดนี้ ถ้าจะเชื่อมต่อใหม่ ให้จด Endpoint, Region และ Bucket ไว้ก่อน ไฟล์บน bucket ไม่ถูกลบ และสื่อที่ offload แล้วยังใช้ URL เดิม"
 
 #: includes/class-isxm-admin.php
 msgid "Until you reconnect, new uploads stay on the server, protected WooCommerce downloads that exist only on the bucket may not download, and deleting media leaves its files on the bucket."
 msgstr "ระหว่างที่ยังไม่เชื่อมต่อใหม่ ไฟล์ที่อัปโหลดจะอยู่บนเซิร์ฟเวอร์ ไฟล์ดาวน์โหลด WooCommerce แบบป้องกันที่เหลือเฉพาะบน bucket อาจโหลดไม่ได้ และถ้าลบสื่อ ไฟล์บน bucket จะค้างอยู่"
+
+#: includes/class-isxm-tools.php
+msgid "Enter the Bucket, Access Key and Secret Key first — nothing was saved"
+msgstr "กรอก Bucket, Access Key และ Secret Key ให้ครบก่อน ยังไม่ได้บันทึกค่าใด"

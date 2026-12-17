@@ -421,7 +421,7 @@ class ISX_Admin {
 			'Testing connection...' => __( 'Testing connection...', 'insightx-backup' ),
 			'Disconnecting...' => __( 'Disconnecting...', 'insightx-backup' ),
 			'Could not disconnect' => __( 'Could not disconnect', 'insightx-backup' ),
-			'Disconnect this provider? Its Access Key and Secret Key will be deleted from this site. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.' => __( 'Disconnect this provider? Its Access Key and Secret Key will be deleted from this site. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.', 'insightx-backup' ),
+			'Disconnect this provider? Everything saved for it on this site will be deleted, including the folder name — note it down if you plan to reconnect, or old backups will not be listed. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.' => __( 'Disconnect this provider? Everything saved for it on this site will be deleted, including the folder name — note it down if you plan to reconnect, or old backups will not be listed. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.', 'insightx-backup' ),
 			'Saved' => __( 'Saved', 'insightx-backup' ),
 			'Could not save' => __( 'Could not save', 'insightx-backup' ),
 			'Saving...' => __( 'Saving...', 'insightx-backup' ),
@@ -2579,7 +2579,7 @@ class ISX_Admin {
 	}
 
 	/**
-	 * Forget one provider's keys (Connections screen, "Disconnect").
+	 * Forget one provider's settings (Connections screen, "Disconnect").
 	 */
 	public static function ajax_storage_disconnect() {
 		self::guard( 'export' );
@@ -2603,7 +2603,12 @@ class ISX_Admin {
 		}
 
 		ISX_Destinations::disconnect( $slug );
-		wp_send_json_success( array( 'message' => __( 'Disconnected', 'insightx-backup' ) ) );
+		wp_send_json_success(
+			array(
+				'message'    => __( 'Disconnected', 'insightx-backup' ),
+				'path_style' => ISX_Destinations::get( $slug )['path_style'],
+			)
+		);
 	}
 
 	/**

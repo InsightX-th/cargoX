@@ -2152,5 +2152,5 @@ msgid "An export to this provider is running — cancel it or wait for it to fin
 msgstr "กำลังส่งออกไปยังผู้ให้บริการนี้อยู่ ยกเลิกงานหรือรอให้เสร็จก่อน"
 
 #: includes/class-isx-admin.php
-msgid "Disconnect this provider? Its Access Key and Secret Key will be deleted from this site. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect."
-msgstr "ยกเลิกการเชื่อมต่อผู้ให้บริการนี้ใช่ไหม? ระบบจะลบ Access Key และ Secret Key ออกจากเว็บนี้ ไฟล์สำรองบน bucket ไม่ถูกลบ แต่ไฟล์สำรองอัตโนมัติจะเก็บในเครื่องอย่างเดียวจนกว่าจะเชื่อมต่อใหม่"
+msgid "Disconnect this provider? Everything saved for it on this site will be deleted, including the folder name — note it down if you plan to reconnect, or old backups will not be listed. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect."
+msgstr "ยกเลิกการเชื่อมต่อผู้ให้บริการนี้ใช่ไหม? ระบบจะลบค่าทั้งหมดที่บันทึกไว้ในเว็บนี้ รวมชื่อโฟลเดอร์ใน Bucket ถ้าจะเชื่อมต่อใหม่ ให้จดชื่อโฟลเดอร์ไว้ก่อน ไม่อย่างนั้นจะไม่เห็นไฟล์สำรองเดิม ไฟล์บน bucket ไม่ถูกลบ แต่ไฟล์สำรองอัตโนมัติจะเก็บในเครื่องอย่างเดียวจนกว่าจะเชื่อมต่อใหม่"

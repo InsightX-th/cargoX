@@ -170,6 +170,7 @@ isxm_test_configure( array(), array( 'cdn_domain' => 'cdn.example.test', 'delive
 $info   = array( 'bucket' => 'media', 'endpoint' => 'https://s3.example.test', 'region' => 'us-east-1', 'path_style' => true, 'base_key' => 'x/', 'files' => array( 'a.jpg' ) );
 $before = ISXM_Offload::build_remote_url( $info, 'a.jpg' );
 ISXM_Connections::save_status( 'custom', 'ok', 'fine' );
+t( 'H6h a connected provider shows its own values', ISXM_Connections::form_values( 'custom' )['bucket'] === 'media' );
 t( 'H6a disconnect() of an unknown provider is refused', is_wp_error( ISXM_Connections::disconnect( 'nope' ) ) );
 $job = ISXM_Job::start( 'offload', 1 );
 t( 'H6b disconnect() is refused while a job uses the provider', is_wp_error( ISXM_Connections::disconnect( 'custom' ) ) && ISXM_Settings::is_configured() );
@@ -178,6 +179,8 @@ $job->save();
 t( 'H6c disconnect() works once the job is done', ISXM_Connections::disconnect( 'custom' ) === true );
 $raw = get_option( 'isxs_connections' );
 t( 'H6d both keys are gone from the database', $raw['custom']['access_key'] === '' && $raw['custom']['secret_key'] === '' && ! ISXM_Settings::is_configured() );
+$form = ISXM_Connections::form_values( 'custom' );
+t( 'H6g the form is blank, while the bucket stays stored', $form['bucket'] === '' && $form['endpoint'] === '' && $raw['custom']['bucket'] === 'media' );
 t( 'H6e the old test result is gone', ISXM_Connections::status( 'custom' )['state'] === 'unknown' );
 t( 'H6f offloaded media keeps its URL (CDN included)', strpos( $before, 'https://cdn.example.test/' ) === 0 && ISXM_Offload::build_remote_url( $info, 'a.jpg' ) === $before, ISXM_Offload::build_remote_url( $info, 'a.jpg' ) );
 

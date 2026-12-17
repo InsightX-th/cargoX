@@ -193,7 +193,7 @@ class ISXM_Admin {
                 'connUntested'      => __( 'Connection not tested yet', 'cargo' ),
                 /* translators: %s: storage provider name */
                 'disconnectTitle'   => __( 'Disconnect %s?', 'cargo' ),
-                'disconnectBody'    => __( 'The saved Access Key and Secret Key will be deleted from this site. Endpoint, Region and Bucket are kept, files on the bucket are not deleted, and media already offloaded keeps its current URLs.', 'cargo' )
+                'disconnectBody'    => __( 'The saved keys will be deleted from this site and every field on this card will be cleared — note down the Endpoint, Region and Bucket if you plan to reconnect. Files on the bucket are not deleted, and media already offloaded keeps its current URLs.', 'cargo' )
                     . "\n\n" . __( 'Until you reconnect, new uploads stay on the server, protected WooCommerce downloads that exist only on the bucket may not download, and deleting media leaves its files on the bucket.', 'cargo' ),
                 'noBucket'          => __( '%s · (no bucket set)', 'cargo' ),
                 'sampleProduct'     => __( 'product-name', 'cargo' ),
@@ -807,7 +807,7 @@ class ISXM_Admin {
      * @param array  $meta Provider metadata from ISXM_Connections::providers().
      */
     private function connection_card( $slug, $meta ) {
-        $config     = ISXM_Connections::get( $slug );
+        $config     = ISXM_Connections::form_values( $slug );
         $status     = ISXM_Connections::status( $slug );
         $has_secret = $config['secret_key'] !== '';
         $configured = ISXM_Connections::is_configured( $slug );

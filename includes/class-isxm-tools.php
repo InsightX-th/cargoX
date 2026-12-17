@@ -1766,6 +1766,12 @@ class ISXM_Tools {
             'send_public_acl' => ! empty( $_POST['send_public_acl'] ) && $_POST['send_public_acl'] !== 'false' && $_POST['send_public_acl'] !== '0',
         ];
 
+        // A provider without keys shows a blank form. Saving it half-filled
+        // would overwrite the endpoint/bucket kept for media URLs.
+        if ( $current['access_key'] === '' && $current['secret_key'] === '' && ( $config['bucket'] === '' || $config['access_key'] === '' || $secret === '' ) ) {
+            wp_send_json_error( [ 'message' => __( 'Enter the Bucket, Access Key and Secret Key first — nothing was saved', 'cargo' ) ] );
+        }
+
         ISXM_Connections::save_one( $provider, $config );
 
         $connected = false;
@@ -1812,6 +1818,7 @@ class ISXM_Tools {
         }
         wp_send_json_success( [
             'message' => __( 'Disconnected', 'cargo' ),
+            'form'    => ISXM_Connections::form_values( $provider ),
             'nonce'   => wp_create_nonce( self::NONCE_ACTION ),
         ] );
     }

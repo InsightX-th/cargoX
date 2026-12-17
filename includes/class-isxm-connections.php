@@ -227,9 +227,36 @@ class ISXM_Connections {
     }
 
     /**
+     * What the Connections card shows for a provider.
+     *
+     * Without any key the provider is not connected, so the form is blank —
+     * even when disconnect() kept the endpoint/bucket that media URLs need.
+     *
+     * @param string $slug
+     * @return array Same shape as get().
+     */
+    public static function form_values( $slug ) {
+        $config = self::get( $slug );
+        if ( $config['access_key'] !== '' || $config['secret_key'] !== '' ) {
+            return $config;
+        }
+        $meta = self::providers()[ $slug ];
+        return [
+            'endpoint'        => $meta['endpoint_default'],
+            'region'          => $meta['region_default'],
+            'bucket'          => '',
+            'access_key'      => '',
+            'secret_key'      => '',
+            'path_style'      => $meta['path_style_default'],
+            'send_public_acl' => false,
+        ];
+    }
+
+    /**
      * Forget one provider's keys and test result.
      *
-     * Endpoint, region and bucket stay: the public URL of every offloaded
+     * Endpoint, region and bucket stay stored (the form shows them blank,
+     * see form_values()): the public URL of every offloaded
      * file is resolved against them (ISXM_Settings::public_base_url_for()),
      * so clearing them would drop the CDN domain and break delivered media.
      * Written directly because save_one() treats a blank secret as "keep".

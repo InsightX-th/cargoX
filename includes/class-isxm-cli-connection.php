@@ -170,7 +170,7 @@ class ISXM_CLI_Connection {
 
     /**
      * Disconnect a provider: delete its access key and secret key. Endpoint,
-     * region and bucket are kept, because the URLs of media already offloaded
+     * region and bucket stay stored, because the URLs of media already offloaded
      * are built from them. Does not affect other providers, and doesn't
      * change which provider is currently selected as destination/source —
      * do that from the Storage/Migrate tabs (or re-run `set` here) after

@@ -532,8 +532,8 @@
       });
   });
 
-  // Forget one provider's keys. Endpoint/region/bucket stay on the card
-  // (and on the server): delivered media URLs are built from them.
+  // Forget one provider's keys and blank its card. The server keeps the
+  // endpoint/region/bucket out of sight: media URLs are built from them.
   $(".isxs-conn-disconnect-btn").on("click", async (e) => {
     const $btn = $(e.currentTarget);
     const $card = $btn.closest(".isxs-connection-card");
@@ -561,7 +561,17 @@
           return;
         }
         cfg.nonce = res.data.nonce;
+        const form = res.data.form;
+        $card.find(".isxs-conn-endpoint").val(form.endpoint);
+        $card.find(".isxs-conn-region").val(form.region);
+        $card.find(".isxs-conn-bucket").val(form.bucket);
         $card.find(".isxs-conn-access-key").val("");
+        ["path_style", "send_public_acl"].forEach((key) => {
+          $card
+            .find(`.isxs-switch[data-setting="${key}"]`)
+            .toggleClass("is-on", !!form[key])
+            .attr("aria-checked", form[key] ? "true" : "false");
+        });
         maskSecretField($card.find(".isxs-conn-secret-key"), false);
         $btn.prop("hidden", true);
 

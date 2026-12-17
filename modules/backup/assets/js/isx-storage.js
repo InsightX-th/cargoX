@@ -379,7 +379,7 @@
 			var $button = $(this);
 			var $block = $button.closest('.isx-provider-block');
 			var $status = $block.find('.isx-save-status');
-			if (!window.confirm(t('Disconnect this provider? Its Access Key and Secret Key will be deleted from this site. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.'))) {
+			if (!window.confirm(t('Disconnect this provider? Everything saved for it on this site will be deleted, including the folder name — note it down if you plan to reconnect, or old backups will not be listed. Backups on the bucket are not deleted, but automatic backups will be kept locally only until you reconnect.'))) {
 				return;
 			}
 
@@ -389,8 +389,9 @@
 			ISX.post('isx_storage_disconnect', { provider: $block.data('provider') })
 				.done(function (res) {
 					if (res && res.success) {
-						$block.find('[data-field="access_key"]').val('');
-						$block.find('.isx-secret').val('').attr('data-has-secret', '0');
+						$block.find('input[data-field]').not(':checkbox').val('');
+						$block.find('[data-field="path_style"]').prop('checked', !!res.data.path_style);
+						$block.find('.isx-secret').attr('data-has-secret', '0');
 						$button.prop('hidden', true);
 						$status.text(res.data.message);
 					} else {
