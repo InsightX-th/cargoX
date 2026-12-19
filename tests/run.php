@@ -436,7 +436,13 @@ t( 'T3 variation → its parent product', ISXM_Settings::type_folder_segment( 20
 t( 'T4 post → posts/<slug>', ISXM_Settings::type_folder_segment( 203 ) === 'posts/hello' );
 t( 'T5 promotion → flat folder', ISXM_Settings::type_folder_segment( 204 ) === 'promotions' );
 t( 'T6 unattached → none', ISXM_Settings::type_folder_segment( 205 ) === '' );
+isxm_test_add_post( 104, array( 'post_type' => 'page', 'post_name' => 'contact' ) );
+isxm_test_add_post( 206, array( 'post_parent' => 104 ) );
+t( 'Page media uses the page slug', ISXM_Settings::type_folder_segment( 206 ) === 'pages/contact' );
+isxm_test_configure( array(), array( 'use_type_folder' => true, 'page_folder' => 'site-pages' ) );
+t( 'Page media respects the configured folder', ISXM_Settings::type_folder_segment( 206 ) === 'site-pages/contact' );
 isxm_test_configure( array(), array( 'use_type_folder' => false ) );
+t( 'Page folders can be disabled', ISXM_Settings::type_folder_segment( 206 ) === '' );
 t( 'T7 feature off → none', ISXM_Settings::type_folder_segment( 200 ) === '' );
 
 // =====================================================================

@@ -268,7 +268,7 @@ class ISXM_Migration_Pipeline {
             'use_type_folder', 'persist_urls', 'cdn_domain', 'force_https',
             'source_endpoint', 'source_bucket', 'source_prefix', 'source_use_year_month', 'source_public_base_url', 'source_extra_prefixes', 'source_media' ];
         if ( ! empty( $s['use_type_folder'] ) ) {
-            $keys = array_merge( $keys, [ 'product_folder', 'download_folder', 'post_folder', 'promotion_folder', 'category_folder', 'brand_folder' ] );
+            $keys = array_merge( $keys, [ 'product_folder', 'download_folder', 'post_folder', 'promotion_folder', 'category_folder', 'brand_folder', 'page_folder' ] );
         }
         $out = [];
         foreach ( $keys as $key ) $out[ $key ] = $s[ $key ] ?? null;

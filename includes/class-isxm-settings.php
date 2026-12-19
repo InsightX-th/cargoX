@@ -71,6 +71,7 @@ class ISXM_Settings {
             'promotion_folder'   => 'promotions',
             'category_folder'    => 'categories',
             'brand_folder'       => 'brands',
+            'page_folder'        => 'pages',
 
             // Delivery
             'deliver_enabled'    => false,
@@ -223,6 +224,7 @@ class ISXM_Settings {
             'promotion_folder' => [ 'label' => __( 'Promotions folder', 'cargo' ),            'default' => 'promotions' ],
             'category_folder'  => [ 'label' => __( 'Product categories folder', 'cargo' ),       'default' => 'categories' ],
             'brand_folder'     => [ 'label' => __( 'Brands folder', 'cargo' ),              'default' => 'brands' ],
+            'page_folder'      => [ 'label' => __( 'Pages folder', 'cargo' ),               'default' => 'pages' ],
         ];
     }
 
@@ -296,6 +298,9 @@ class ISXM_Settings {
 
             case 'post':
                 return $slug !== '' ? $s['post_folder'] . '/' . $slug : $s['post_folder'];
+
+            case 'page':
+                return $slug !== '' ? $s['page_folder'] . '/' . $slug : $s['page_folder'];
 
             case 'promotion-carousel':
                 // Flat on purpose: carousel slides are one small pool, and

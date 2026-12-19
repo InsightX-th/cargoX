@@ -442,7 +442,7 @@ class ISXM_Admin {
                                         <?php endforeach; ?>
                                     </div>
                                     <p class="isxs-hint isxs-indent"><?php echo wp_kses( __( 'Matching files skip Year & Month and Object Version, giving short paths such as <code>products/product-name/file.jpg</code>. For the shortest paths, also turn off Prefix under “File Storage Settings”', 'cargo' ), [ 'code' => [] ] ); ?></p>
-                                    <p class="isxs-hint isxs-indent"><?php esc_html_e( 'Files not linked to a product, post or category keep Year & Month and Object Version', 'cargo' ); ?></p>
+                                    <p class="isxs-hint isxs-indent"><?php esc_html_e( 'Files not linked to a product, post, page or category keep Year & Month and Object Version', 'cargo' ); ?></p>
                                     <p class="isxs-hint isxs-indent"><?php esc_html_e( 'Caution: without Year & Month and Object Version, two files with the same name under the same product overwrite each other', 'cargo' ); ?></p>
                                 </div>
                             </div>

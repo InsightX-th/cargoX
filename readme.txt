@@ -4,7 +4,7 @@ Tags: offload, s3, minio, cloudflare r2, digitalocean spaces, cdn, migrate, medi
 Requires at least: 7.0
 Tested up to: 7.1.5
 Requires PHP: 7.4
-Stable tag: 1.1.20
+Stable tag: 1.1.21
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -22,7 +22,7 @@ CargoX จัดเก็บสื่อ WordPress และไฟล์ใน�
 * **โฟลเดอร์บนเซิร์ฟเวอร์** — เลือก Media Library และโฟลเดอร์อื่นในการ์ด Offload media เดียว เช่น download/Specification/ ไฟล์นอก Media Library ใช้ path เดิมและเก็บสำเนาบนเซิร์ฟเวอร์ไว้
 * **ตรวจไฟล์รายชั่วโมง** — เมื่อเปิด Offload Media ระบบตรวจโฟลเดอร์ที่เลือกผ่าน WP-Cron เพื่อเก็บตกไฟล์ใหม่หรือไฟล์ที่แก้ไขซึ่งไม่ได้เพิ่มผ่านหน้า จัดการไฟล์ และลองอัปโหลดซ้ำเมื่อรอบก่อนล้มเหลว
 * **Delivery และ URL Rewrite** — กำหนด CDN Domain, Force HTTPS และเลือกเขียน URL ถาวรลงฐานข้อมูล งาน Bulk Offload รวมการแก้ URL ไปทำตอนท้ายงาน
-* **โครงสร้างไฟล์** — ตั้ง prefix, ปี/เดือน, Object Version และโฟลเดอร์ตามประเภทเนื้อหา เช่น สินค้า บทความ หมวดหมู่ และแบรนด์
+* **โครงสร้างไฟล์** — ตั้ง prefix, ปี/เดือน, Object Version และโฟลเดอร์ตามประเภทเนื้อหา เช่น สินค้า บทความ หน้า หมวดหมู่ และแบรนด์
 * **Assets Pull** — เสิร์ฟ CSS/JS ที่ enqueue ผ่าน CDN ซึ่งดึงไฟล์จากเว็บไซต์ต้นทาง โดยไม่อัปโหลดไฟล์ธีม/ปลั๊กอินไป bucket
 
 **จัดการไฟล์ รูปภาพ และ PDF**

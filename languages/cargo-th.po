@@ -497,8 +497,8 @@ msgid "Matching files skip Year & Month and Object Version, giving short paths s
 msgstr "ไฟล์ที่ตรงกับประเภทเนื้อหาจะไม่ใช้โฟลเดอร์ปี/เดือนและเลขเวอร์ชัน เช่น <code>products/product-name/file.jpg</code> หากต้องการเส้นทางสั้นลงอีก ให้ปิด Prefix ใน “ตั้งค่าจัดเก็บไฟล์”"
 
 #: includes/class-isxm-admin.php:320
-msgid "Files not linked to a product, post or category keep Year & Month and Object Version"
-msgstr "ไฟล์ที่ไม่ได้ผูกกับสินค้า บทความ หรือหมวดหมู่ จะยังใช้ปี/เดือนและเลขเวอร์ชันตามที่ตั้งไว้"
+msgid "Files not linked to a product, post, page or category keep Year & Month and Object Version"
+msgstr "ไฟล์ที่ไม่ได้ผูกกับสินค้า บทความ หน้า หรือหมวดหมู่ จะยังใช้ปี/เดือนและเลขเวอร์ชันตามที่ตั้งไว้"
 
 #: includes/class-isxm-admin.php:321
 msgid "Caution: without Year & Month and Object Version, two files with the same name under the same product overwrite each other"
@@ -2675,3 +2675,6 @@ msgstr "ระหว่างที่ยังไม่เชื่อมต่
 #: includes/class-isxm-tools.php
 msgid "Enter the Bucket, Access Key and Secret Key first — nothing was saved"
 msgstr "กรอก Bucket, Access Key และ Secret Key ให้ครบก่อน ยังไม่ได้บันทึกค่าใด"
+
+msgid "Pages folder"
+msgstr "โฟลเดอร์หน้า"
