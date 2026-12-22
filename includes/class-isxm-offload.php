@@ -221,6 +221,7 @@ class ISXM_Offload {
         add_action( 'delete_attachment', [ $this, 'delete_remote_on_delete' ], 10, 1 );
 
         add_filter( 'wp_get_attachment_url', [ $this, 'rewrite_attachment_url' ], 99, 2 );
+        add_filter( 'wp_get_attachment_image_src', [ $this, 'fix_image_src' ], 99, 2 );
         add_filter( 'wp_calculate_image_srcset_meta', [ $this, 'fix_srcset_meta' ], 99, 4 );
         add_filter( 'wp_calculate_image_srcset', [ $this, 'rewrite_srcset' ], 99, 5 );
         add_filter( 'the_content', [ $this, 'rewrite_content_urls' ], 99 );
@@ -554,7 +555,10 @@ class ISXM_Offload {
             // keeps the full rewrite.
             self::$new_upload = $context === 'create' ? (int) $attachment_id : 0;
             try {
-                $result = $this->offload_attachment( $attachment_id, $metadata );
+                $result = self::upload_sideloaded_sizes( $attachment_id, $metadata );
+                if ( $result === null ) {
+                    $result = $this->offload_attachment( $attachment_id, $metadata );
+                }
             } finally {
                 self::$new_upload = 0;
             }
@@ -563,6 +567,47 @@ class ISXM_Offload {
             }
         }
         return $metadata;
+    }
+
+    /**
+     * Sizes that arrive after the original is already on the bucket.
+     *
+     * With client-side media processing (WordPress 7.1+) the editor uploads
+     * the original alone (generate_sub_sizes=false) — which is offloaded and,
+     * with "Remove Local Media", deleted from the server right away — then
+     * sideloads the sizes the browser made and calls /finalize, which fires
+     * wp_generate_attachment_metadata again. A full re-offload then fails on
+     * the missing original (isxs_local_removed) and every size stays local,
+     * off the record, so delivery 404s on them. Upload just those sizes into
+     * the record's folder instead.
+     *
+     * @param int   $attachment_id
+     * @param array $metadata Metadata about to be saved (not yet in the DB).
+     * @return true|WP_Error|null Null when this case does not apply.
+     */
+    public static function upload_sideloaded_sizes( $attachment_id, $metadata ) {
+        $state = self::status_for( $attachment_id );
+        if ( ! in_array( $state['status'], [ 'offloaded', 'partial' ], true ) || self::local_file_exists( $attachment_id ) ) {
+            return null;
+        }
+        $record = $state['info'];
+        $file   = self::local_path( $attachment_id );
+        $new    = array_diff( self::collect_filenames( $file, is_array( $metadata ) ? $metadata : [] ), $record['files'], [ wp_basename( $file ) ] );
+        if ( ! $new ) {
+            return true;
+        }
+        if ( ! self::lock_attachment( $attachment_id ) ) {
+            return new WP_Error( 'isxs_busy', __( 'Another process is uploading this item right now — it will be picked up again later', 'cargo' ) );
+        }
+        try {
+            $record['missing'] = array_values( array_unique( array_merge( $record['missing'] ?? [], $new ) ) );
+            if ( ! self::set_record( $attachment_id, $record ) ) {
+                return new WP_Error( 'isxs_record_write', __( 'Could not save the upload record to the database; local files were kept', 'cargo' ) );
+            }
+            return self::complete_missing_sizes( $attachment_id, false );
+        } finally {
+            delete_option( 'isxs_lock_' . (int) $attachment_id );
+        }
     }
 
     /**
@@ -1800,11 +1845,61 @@ class ISXM_Offload {
             // filenames, so the basename here may arrive encoded. Decoding
             // an unencoded name is a no-op (sanitize_file_name strips '%').
             $remote = $this->remote_url( $attachment_id, rawurldecode( wp_basename( $source['url'] ) ) );
-            if ( $remote !== false ) {
-                $source['url'] = $remote;
-            }
+            // A size not on the bucket keeps a local URL — but fix_srcset_meta()
+            // may have spliced the object-version folder into its path, which
+            // exists only on the bucket. Rebuild it against the real local dir.
+            $source['url'] = $remote !== false ? $remote : $this->local_if_not_offloaded( $attachment_id, $source['url'] );
         }
         return $sources;
+    }
+
+    /**
+     * Filter: wp_get_attachment_image_src.
+     *
+     * image_downsize() builds a size's URL by splicing the size filename
+     * into the (already remote) full-size URL, which skips remote_url()'s
+     * "only files that reached the bucket" check: a size that was never
+     * uploaded points at an object that does not exist and 404s, while the
+     * file itself still sits on this server. Serve such a size locally.
+     *
+     * @param array|false $image [ url, width, height, is_intermediate ].
+     * @param int         $attachment_id
+     * @return array|false
+     */
+    public function fix_image_src( $image, $attachment_id ) {
+        if ( is_array( $image ) && ! empty( $image[0] ) ) {
+            $image[0] = $this->local_if_not_offloaded( $attachment_id, $image[0] );
+        }
+        return $image;
+    }
+
+    /**
+     * The local URL of a file of an offloaded attachment that is NOT on the
+     * bucket; any other URL comes back unchanged.
+     *
+     * @param int    $attachment_id
+     * @param string $url
+     * @return string
+     */
+    private function local_if_not_offloaded( $attachment_id, $url ) {
+        if ( ! ISXM_Settings::get( 'deliver_enabled' ) ) {
+            return $url;
+        }
+        $info = self::get_record( $attachment_id );
+        if ( ! self::has_record( $info ) ) {
+            return $url;
+        }
+        $name = rawurldecode( wp_basename( $url ) );
+        if ( in_array( $name, $info['files'], true ) ) {
+            return $url;
+        }
+        $relative = self::relative_local_path( $attachment_id );
+        $uploads  = wp_get_upload_dir();
+        if ( $relative === null || empty( $uploads['baseurl'] ) ) {
+            return $url;
+        }
+        $dir = dirname( $relative );
+        return trailingslashit( $uploads['baseurl'] ) . ( $dir === '.' ? '' : $dir . '/' ) . $name;
     }
 
     /**

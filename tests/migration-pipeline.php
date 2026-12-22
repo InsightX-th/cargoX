@@ -273,6 +273,16 @@ $cb = new ReflectionMethod( 'ISXM_Tools', 'offload_one_callback' );
 if ( PHP_VERSION_ID < 80100 ) $cb->setAccessible( true ); // no-op (deprecated) on 8.1+
 $pairs = call_user_func( $cb->invoke( new ISXM_Tools() ), 3 );
 t( 'Offload Now on a partial item fills it in instead of failing on the removed original', ! is_wp_error( $pairs ) && ISXM_Offload::status_for( 3 )['status'] === 'offloaded', is_wp_error( $pairs ) ? $pairs->get_error_message() : '' );
+@unlink( ISXM_TEST_UPLOADS . '/p5.jpg' ); // original offloaded first and removed locally
+file_put_contents( ISXM_TEST_UPLOADS . '/p5-800x420.jpg', 'sideloaded' );
+file_put_contents( ISXM_TEST_UPLOADS . '/p5-800x420-1.jpg', 'sideloaded' );
+$r = ISXM_Offload::upload_sideloaded_sizes( 5, [ 'file' => 'p5.jpg', 'sizes' => [ 'medium' => [ 'file' => 'p5-800x420.jpg' ], 'woocommerce_single' => [ 'file' => 'p5-800x420-1.jpg' ] ] ] );
+$rec = ISXM_Offload::get_record( 5 );
+t( 'Client-side sideloaded sizes go up after the original was offloaded (WP 7.1 /finalize)', $r === true && $rec['files'] === [ 'p5.jpg', 'p5-800x420.jpg', 'p5-800x420-1.jpg' ] && empty( $rec['missing'] ), json_encode( [ is_wp_error( $r ) ? $r->get_error_message() : $r, $rec ] ) );
+t( '...and a second finalize with nothing new is a no-op', ISXM_Offload::upload_sideloaded_sizes( 5, [ 'file' => 'p5.jpg', 'sizes' => [ 'medium' => [ 'file' => 'p5-800x420.jpg' ] ] ] ) === true );
+file_put_contents( ISXM_TEST_UPLOADS . '/p5.jpg', 'local original' );
+t( '...but an original still on the server takes the normal full offload', ISXM_Offload::upload_sideloaded_sizes( 5, [] ) === null );
+@unlink( ISXM_TEST_UPLOADS . '/p5.jpg' );
 ISXM_Offload::clear_pending_deletions();
 update_option( ISXM_Items::BACKFILLED_OPTION, '1' );
 t( 'Ledger: partial ids on the current bucket only', ISXM_Tools::get_partial_ids( 10 )['ids'] === [ 2 ], json_encode( ISXM_Tools::get_partial_ids( 10 ) ) );

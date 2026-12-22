@@ -379,6 +379,18 @@ update_post_meta( 30, ISXM_Offload::META_KEY, array( 'bucket' => 'media', 'endpo
 $GLOBALS['isxm_t']['url_ids']['https://example.com/wp-content/uploads/2025/08/p.jpg'] = 30;
 t( 'O21 resolve_local_url maps a sized URL via the original', ISXM_Offload::resolve_local_url( 'http://example.com/wp-content/uploads/2025/08/p-300x200.jpg' ) === 'https://s3.example.test/media/site/2025/08/p-300x200.jpg' );
 t( 'O22 foreign URL ignored', ISXM_Offload::resolve_local_url( 'https://other.com/wp-content/uploads/2025/08/p.jpg' ) === null );
+// A size never uploaded: image_downsize() splices its name into the remote
+// full-size URL, and fix_srcset_meta() puts the version folder in its path.
+// Both must fall back to the file that is still on this server.
+$src = $o->fix_image_src( array( 'https://s3.example.test/media/site/2025/08/p-800x420.jpg', 800, 420, true ), 30 );
+t( 'O22a image src of a size not on the bucket → local URL', $src[0] === 'https://example.com/wp-content/uploads/2025/08/p-800x420.jpg', $src[0] );
+$src = $o->fix_image_src( array( 'https://s3.example.test/media/site/2025/08/p-300x200.jpg', 300, 200, true ), 30 );
+t( 'O22b image src of an uploaded size stays remote', $src[0] === 'https://s3.example.test/media/site/2025/08/p-300x200.jpg', $src[0] );
+$set = $o->rewrite_srcset( array(
+	1200 => array( 'url' => 'https://example.com/wp-content/uploads/site/2025/08/p.jpg' ),
+	768  => array( 'url' => 'https://example.com/wp-content/uploads/site/2025/08/p-768x403.jpg' ),
+), array(), '', array(), 30 );
+t( 'O22c srcset: uploaded → remote, not uploaded → real local path', $set[1200]['url'] === 'https://s3.example.test/media/site/2025/08/p.jpg' && $set[768]['url'] === 'https://example.com/wp-content/uploads/2025/08/p-768x403.jpg', json_encode( $set ) );
 $html = '<img src="https://example.com/wp-content/uploads/2025/08/p.jpg"><img src="https://example.com/wp-content/uploads/2025/08/unknown.jpg">';
 $out  = $o->rewrite_content_urls( $html );
 t( 'O23 content rewrite: known replaced, unknown left alone', $out === '<img src="https://s3.example.test/media/site/2025/08/p.jpg"><img src="https://example.com/wp-content/uploads/2025/08/unknown.jpg">', $out );
