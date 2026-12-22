@@ -354,9 +354,19 @@ if ( ! function_exists( 'imagecreatetruecolor' ) ) {
     $off = new ReflectionMethod( 'ISXM_Tools', 'batch_offload' );
     if ( PHP_VERSION_ID < 80100 ) $off->setAccessible( true );
     $step = $off->invoke( new ISXM_Tools(), 'upload|0' );
-    t( 'Offload moves on to the missing-sizes pass when uploads are done', $step['cursor'] === 'partial|0' && ! $step['done'], json_encode( $step ) );
+    t( 'Offload looks for never-uploaded sizes once uploads are done', $step['cursor'] === 'sizes|0' && $step['phase'] === 'sizes' && ! $step['done'], json_encode( $step ) );
+    // A pre-1.1.22 record: sizes sideloaded by WP 7.1 are in the metadata
+    // and on disk but not in the record, so status says "offloaded".
+    isxm_test_add_post( 4, [] ); update_post_meta( 4, '_wp_attached_file', 'g4.jpg' ); $db->db->exec( 'INSERT INTO wp_posts(ID) VALUES (4)' );
+    @unlink( ISXM_TEST_UPLOADS . '/g4.jpg' );
+    ISXM_Offload::set_record( 4, [ 'bucket' => 'media', 'endpoint' => "http://127.0.0.1:$fake_port", 'path_style' => true, 'base_key' => 'g/', 'version' => '', 'files' => [ 'g4.jpg' ] ] );
+    update_post_meta( 4, '_wp_attachment_metadata', [ 'file' => 'g4.jpg', 'sizes' => [ 'medium' => [ 'file' => 'g4-800x420.jpg' ] ] ] );
+    file_put_contents( ISXM_TEST_UPLOADS . '/g4-800x420.jpg', 'sideloaded' );
+    $step = $off->invoke( new ISXM_Tools(), 'sizes|0' );
+    t( 'Sizes step marks the unrecorded size missing, grows the total, then hands over to the missing-sizes pass', $step['cursor'] === 'partial|0' && ! $step['done'] && $step['total_delta'] === 1 && ISXM_Offload::get_record( 4 )['missing'] === [ 'g4-800x420.jpg' ], json_encode( [ $step, ISXM_Offload::get_record( 4 ) ] ) );
+    t( '...and a second scan marks nothing again', ISXM_Offload::mark_missing_sizes( 4 ) === false );
     $step = $off->invoke( new ISXM_Tools(), 'partial|0' );
-    t( 'Missing-sizes pass then hands over to the rewrite', $step['cursor'] === 'rewrite|posts:0' && ! $step['done'] && $step['processed'] === 1, json_encode( $step ) );
+    t( 'Missing-sizes pass uploads it and hands over to the rewrite', $step['cursor'] === 'rewrite|posts:0' && ! $step['done'] && in_array( '/media/g/g4-800x420.jpg', $puts(), true ) && ISXM_Offload::status_for( 4 )['status'] === 'offloaded', json_encode( [ $step, $puts() ] ) );
     delete_option( ISXM_Items::BACKFILLED_OPTION );
     proc_terminate( $fake ); @unlink( $fake_log );
 }
@@ -498,7 +508,7 @@ $puts = function () use ( $fake_log ) { $o = []; foreach ( is_file( $fake_log ) 
 $db->db->exec( 'INSERT INTO wp_posts VALUES(90,' . $db->db->quote( '<a href="https://www.example.com/download/Combined/one.pdf">1</a>' ) . ",'','page','publish')" );
 list( $trail, $r ) = $run( 0 );
 $steps = array_values( array_filter( array_unique( $trail ), function ( $p ) { return ! is_numeric( $p ) && $p !== ''; } ) );
-t( 'Both selected: Media Library → missing sizes → folders → media rewrite → folder rewrite → done', $r && $r['done'] && $steps === [ 'partial', 'folders', 'rewrite', 'frewrite' ], json_encode( $trail ) );
+t( 'Both selected: Media Library → find sizes → missing sizes → folders → media rewrite → folder rewrite → done', $r && $r['done'] && $steps === [ 'sizes', 'partial', 'folders', 'rewrite', 'frewrite' ], json_encode( $trail ) );
 t( 'Folder files went up under their own path', in_array( '/media/download/Combined/one.pdf', $puts(), true ) && in_array( '/media/download/Combined/two.pdf', $puts(), true ), json_encode( $puts() ) );
 t( 'Links to the folder files are rewritten in the final pass', strpos( $db->get_var( 'SELECT post_content FROM wp_posts WHERE ID=90' ), ISXM_Settings::public_base_url() . '/download/Combined/one.pdf' ) !== false );
 t( 'No raw copy of the Media Library folder was uploaded', ! preg_grep( '#/media/wp-content/uploads/#', $puts() ) );

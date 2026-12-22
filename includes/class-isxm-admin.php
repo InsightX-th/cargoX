@@ -185,6 +185,7 @@ class ISXM_Admin {
                 /* translators: 1: files checked, 2: files in total */
                 'finalizeCleanup' => __( 'removing local copies %1$s/%2$s', 'cargo' ),
                 'rewriting'     => __( 'Writing URLs to the database…', 'cargo' ),
+                'findingSizes'  => __( 'Looking for sizes that never reached the bucket…', 'cargo' ),
                 'keepTabOpen'   => __( 'This site cannot call itself — keep this page open until the job finishes', 'cargo' ),
                 'sessionExpired' => __( 'Session expired or logged out — refresh this page and try again (all work so far is saved)', 'cargo' ),
                 'connNotConfigured' => __( 'This provider is not configured yet — set it up in the “Connections” tab', 'cargo' ),

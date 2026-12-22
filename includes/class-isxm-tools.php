@@ -3876,6 +3876,7 @@ class ISXM_Tools {
     /**
      * The Offload card's run, in order — each step only when selected:
      *   upload|  Media Library items not on the bucket yet
+     *   sizes|   find offloaded items whose sizes never reached the bucket
      *   partial| Media Library items with sizes missing
      *   folders| server folders outside uploads, uploaded under their path
      *   rewrite| one pass moving Media Library URLs to the bucket
@@ -3938,6 +3939,14 @@ class ISXM_Tools {
             return $result;
         }
 
+        if ( $phase === 'sizes' ) {
+            $result = self::find_missing_sizes( (int) $rest );
+            $result['cursor'] = $result['done'] ? 'partial|0' : 'sizes|' . $result['cursor'];
+            $result['phase']  = $result['done'] ? '' : 'sizes';
+            $result['done']   = false;
+            return $result;
+        }
+
         if ( $phase === 'partial' ) {
             $result = self::batch_result( $this->run_pending_batch( (int) $rest, $this->offload_one_callback(), [ __CLASS__, 'get_partial_ids' ], true ) );
             if ( empty( $result['done'] ) ) {
@@ -3950,13 +3959,43 @@ class ISXM_Tools {
         $result = $this->batch_pending_phased( $cursor, $this->offload_one_callback() );
         if ( is_wp_error( $result ) ) return $result;
         if ( $phase === 'upload' && ( ! empty( $result['done'] ) || strpos( (string) $result['cursor'], 'rewrite|' ) === 0 ) ) {
-            // New uploads drained: fill in missing sizes next.
-            return $step( $result, 'partial|0' );
+            // New uploads drained: find sizes that never reached the bucket,
+            // then fill in missing sizes.
+            $result = $step( $result, 'sizes|0' );
+            $result['phase'] = 'sizes';
+            return $result;
         }
         if ( $phase === 'rewrite' && ! empty( $result['done'] ) && $folders && $persist ) {
             return $step( $result, 'frewrite|posts:0' );
         }
         return $result;
+    }
+
+    /**
+     * One time-budgeted window of the Offload run's "sizes" step: walk the
+     * items already on the current destination and mark the sizes their
+     * metadata names but their record lacks (ISXM_Offload::mark_missing_sizes),
+     * so the partial| pass right after uploads them. Every item marked joins
+     * the run's denominator; nothing is uploaded here.
+     *
+     * @param int $after_id Attachment ID to resume after.
+     * @return array{processed:int,cursor:int,done:bool,errors:string[],total_delta:int}
+     */
+    private static function find_missing_sizes( $after_id ) {
+        $deadline = microtime( true ) + self::time_budget();
+        $marked   = 0;
+        do {
+            $page = self::get_offloaded_ids( self::PENDING_SCAN_WINDOW, $after_id );
+            self::prime_caches( $page['ids'] );
+            foreach ( $page['ids'] as $id ) {
+                if ( ISXM_Offload::mark_missing_sizes( $id ) ) {
+                    $marked++;
+                }
+            }
+            $after_id = (int) $page['last_id'];
+        } while ( ! $page['done'] && microtime( true ) < $deadline );
+
+        return [ 'processed' => 0, 'cursor' => $after_id, 'done' => (bool) $page['done'], 'errors' => [], 'total_delta' => $marked ];
     }
 
     /**

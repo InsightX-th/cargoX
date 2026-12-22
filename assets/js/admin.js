@@ -722,6 +722,9 @@
     if (job.phase === "counting") {
       return cfg.i18n.counting;
     }
+    if (job.phase === "sizes") {
+      return cfg.i18n.findingSizes;
+    }
     if (job.phase === "rewriting") {
       const cursor = job.rewrite_cursor;
       return cfg.i18n.rewriting + (cursor ? " " + ["posts", "postmeta", "options", "termmeta"][cursor.table] + ": " + cursor.after : "");

@@ -570,6 +570,38 @@ class ISXM_Offload {
     }
 
     /**
+     * List in `missing` every file the attachment metadata names that the
+     * record neither holds nor already lists as missing, so the Offload
+     * run's missing-sizes pass (complete_missing_sizes) picks it up.
+     *
+     * Catches records written before 1.1.22, when sizes sideloaded by
+     * WordPress 7.1's client-side media processing never reached the
+     * bucket and never made it into the record either — status said
+     * "offloaded", so no tool would ever look at them.
+     *
+     * @param int $attachment_id
+     * @return bool Whether the record gained missing sizes.
+     */
+    public static function mark_missing_sizes( $attachment_id ) {
+        $state = self::status_for( $attachment_id );
+        if ( ! in_array( $state['status'], [ 'offloaded', 'partial' ], true ) || ! self::has_record( $state['info'] ) ) {
+            return false;
+        }
+        $record = $state['info'];
+        $file   = self::local_path( $attachment_id );
+        $meta   = wp_get_attachment_metadata( $attachment_id );
+        if ( $file === '' || ! is_array( $meta ) ) {
+            return false;
+        }
+        $new = array_diff( self::collect_filenames( $file, $meta ), $record['files'], $record['missing'] ?? [] );
+        if ( ! $new ) {
+            return false;
+        }
+        $record['missing'] = array_values( array_merge( $record['missing'] ?? [], $new ) );
+        return self::set_record( $attachment_id, $record );
+    }
+
+    /**
      * Sizes that arrive after the original is already on the bucket.
      *
      * With client-side media processing (WordPress 7.1+) the editor uploads

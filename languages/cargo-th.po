@@ -115,6 +115,9 @@ msgstr "การเชื่อมต่อขาดหลายครั้ง
 msgid "Counting files in the source bucket…"
 msgstr "กำลังนับไฟล์ใน Bucket ต้นทาง…"
 
+msgid "Looking for sizes that never reached the bucket…"
+msgstr "กำลังหาขนาดย่อยที่ยังไม่ขึ้น bucket…"
+
 #: includes/class-isxm-admin.php:106
 msgid "Building attachment index…"
 msgstr "กำลังเตรียมรายการสื่อสำหรับย้ายไฟล์…"
