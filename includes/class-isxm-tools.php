@@ -4041,6 +4041,10 @@ class ISXM_Tools {
         $offload = new ISXM_Offload();
 
         return function ( $id ) use ( $offload ) {
+            // Sizes the metadata names but the record lacks (WP 7.1 sideloads
+            // before 1.1.22) count as missing too, so Retry and Offload Now
+            // fill them in instead of failing on the removed original.
+            ISXM_Offload::mark_missing_sizes( $id );
             // Already on the bucket with sizes missing: upload only those —
             // a full re-offload would fail on an original that "Remove Local
             // Media" has already deleted.

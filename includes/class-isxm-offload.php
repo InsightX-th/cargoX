@@ -587,10 +587,22 @@ class ISXM_Offload {
         if ( ! in_array( $state['status'], [ 'offloaded', 'partial' ], true ) || ! self::has_record( $state['info'] ) ) {
             return false;
         }
-        $record = $state['info'];
-        $file   = self::local_path( $attachment_id );
-        $meta   = wp_get_attachment_metadata( $attachment_id );
-        if ( $file === '' || ! is_array( $meta ) ) {
+        $record  = $state['info'];
+        $file    = self::local_path( $attachment_id );
+        $primary = wp_basename( $file );
+        // The original never goes in `missing` (run_offload fails the whole
+        // item instead). 1.1.23 put it there for records whose original is
+        // not on the bucket — lost files no size can be built from, which
+        // then failed on every run. Undo that; Sync reports them as stale.
+        if ( $file !== '' && in_array( $primary, $record['missing'] ?? [], true ) ) {
+            unset( $record['missing'] );
+            self::set_record( $attachment_id, $record );
+            return false;
+        }
+        // Without the original on the bucket this is not a few missing sizes
+        // but a stale record — nothing to build them from.
+        $meta = wp_get_attachment_metadata( $attachment_id );
+        if ( $file === '' || ! is_array( $meta ) || ! in_array( $primary, $record['files'], true ) ) {
             return false;
         }
         $new = array_diff( self::collect_filenames( $file, $meta ), $record['files'], $record['missing'] ?? [] );

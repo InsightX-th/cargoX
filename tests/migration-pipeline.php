@@ -282,6 +282,16 @@ t( 'Client-side sideloaded sizes go up after the original was offloaded (WP 7.1 
 t( '...and a second finalize with nothing new is a no-op', ISXM_Offload::upload_sideloaded_sizes( 5, [ 'file' => 'p5.jpg', 'sizes' => [ 'medium' => [ 'file' => 'p5-800x420.jpg' ] ] ] ) === true );
 file_put_contents( ISXM_TEST_UPLOADS . '/p5.jpg', 'local original' );
 t( '...but an original still on the server takes the normal full offload', ISXM_Offload::upload_sideloaded_sizes( 5, [] ) === null );
+// Before 1.1.22 the /finalize offload failed (isxs_local_removed) and left the
+// sideloaded size out of the record: Retry must fill it in, not fail again.
+isxm_test_add_post( 6, [] ); update_post_meta( 6, '_wp_attached_file', 'p6.jpg' ); $db->db->exec( 'INSERT INTO wp_posts(ID) VALUES (6)' );
+update_post_meta( 6, '_wp_attachment_metadata', [ 'file' => 'p6.jpg', 'sizes' => [ 'medium' => [ 'file' => 'p6-800x420.jpg' ] ] ] );
+ISXM_Offload::set_record( 6, $dest + [ 'files' => [ 'p6.jpg' ] ] );
+ISXM_Offload::record_error( 6, new WP_Error( 'isxs_local_removed', 'gone' ) );
+@unlink( ISXM_TEST_UPLOADS . '/p6.jpg' );
+file_put_contents( ISXM_TEST_UPLOADS . '/p6-800x420.jpg', 'sideloaded' );
+$pairs = call_user_func( $cb->invoke( new ISXM_Tools() ), 6 );
+t( 'Retry / Offload Now uploads a size the record never had, and clears the error', ! is_wp_error( $pairs ) && in_array( 'p6-800x420.jpg', ISXM_Offload::get_record( 6 )['files'], true ) && ISXM_Offload::status_for( 6 )['status'] === 'offloaded' && ! get_post_meta( 6, ISXM_Offload::ERROR_META_KEY, true ), is_wp_error( $pairs ) ? $pairs->get_error_message() : '' );
 @unlink( ISXM_TEST_UPLOADS . '/p5.jpg' );
 ISXM_Offload::clear_pending_deletions();
 update_option( ISXM_Items::BACKFILLED_OPTION, '1' );
@@ -365,6 +375,15 @@ if ( ! function_exists( 'imagecreatetruecolor' ) ) {
     $step = $off->invoke( new ISXM_Tools(), 'sizes|0' );
     t( 'Sizes step marks the unrecorded size missing, grows the total, then hands over to the missing-sizes pass', $step['cursor'] === 'partial|0' && ! $step['done'] && $step['total_delta'] === 1 && ISXM_Offload::get_record( 4 )['missing'] === [ 'g4-800x420.jpg' ], json_encode( [ $step, ISXM_Offload::get_record( 4 ) ] ) );
     t( '...and a second scan marks nothing again', ISXM_Offload::mark_missing_sizes( 4 ) === false );
+    // Original not on the bucket (lost before any of this): a stale record,
+    // not missing sizes — and the original itself is never listed.
+    isxm_test_add_post( 5, [] ); update_post_meta( 5, '_wp_attached_file', 'g5.jpg' ); $db->db->exec( 'INSERT INTO wp_posts(ID) VALUES (5)' );
+    update_post_meta( 5, '_wp_attachment_metadata', [ 'file' => 'g5.jpg', 'sizes' => [ 'thumbnail' => [ 'file' => 'g5-100x100.jpg' ] ] ] );
+    ISXM_Offload::set_record( 5, $dest + [ 'files' => [ 'g5-300x300.jpg' ] ] );
+    t( 'Original not on the bucket: nothing marked', ISXM_Offload::mark_missing_sizes( 5 ) === false && ! isset( ISXM_Offload::get_record( 5 )['missing'] ) );
+    ISXM_Offload::set_record( 5, $dest + [ 'files' => [ 'g5-300x300.jpg' ], 'missing' => [ 'g5.jpg', 'g5-100x100.jpg' ] ] ); // what 1.1.23 wrote
+    t( '1.1.23 marking with the original in "missing" is undone', ISXM_Offload::mark_missing_sizes( 5 ) === false && ! isset( ISXM_Offload::get_record( 5 )['missing'] ) && ISXM_Offload::status_for( 5 )['status'] === 'offloaded' );
+    ISXM_Offload::delete_record( 5 );
     $step = $off->invoke( new ISXM_Tools(), 'partial|0' );
     t( 'Missing-sizes pass uploads it and hands over to the rewrite', $step['cursor'] === 'rewrite|posts:0' && ! $step['done'] && in_array( '/media/g/g4-800x420.jpg', $puts(), true ) && ISXM_Offload::status_for( 4 )['status'] === 'offloaded', json_encode( [ $step, $puts() ] ) );
     delete_option( ISXM_Items::BACKFILLED_OPTION );
