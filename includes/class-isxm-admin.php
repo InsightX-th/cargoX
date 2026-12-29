@@ -1071,22 +1071,21 @@ class ISXM_Admin {
 
     /**
      * "Shrink PDFs": folders, resolution, where the originals go, and
-     * whether Ghostscript is there — then the usual tool card controls.
+     * whether this server can do it — then the usual tool card controls.
      */
     private function pdf_card( array $s ) {
-        $version = ISXM_Pdf::version();
-        $saved   = (int) get_option( ISXM_Tools::PDF_SAVED, 0 );
+        $ready = ISXM_Pdf::available();
+        $saved = (int) get_option( ISXM_Tools::PDF_SAVED, 0 );
         ob_start();
         ?>
-        <p class="isxs-gs-line">
-            <span class="isxs-conn-badge isxs-gs-status" data-state="<?php echo $version !== '' ? 'ok' : 'error'; ?>" data-ok="<?php echo $version !== '' ? '1' : '0'; ?>">
+        <p class="isxs-pdf-line">
+            <span class="isxs-conn-badge isxs-pdf-status" data-state="<?php echo $ready ? 'ok' : 'error'; ?>" data-ok="<?php echo $ready ? '1' : '0'; ?>">
                 <span class="isxs-conn-dot"></span>
                 <span><?php
-                if ( $version !== '' ) {
-                    /* translators: %s: Ghostscript version. */
-                    printf( esc_html__( 'Ghostscript %s found', 'cargo' ), esc_html( $version ) );
+                if ( $ready ) {
+                    esc_html_e( 'Ready — nothing to install on the server', 'cargo' );
                 } else {
-                    esc_html_e( 'Ghostscript (gs) was not found on this server. Ask your host to install it (for example: apt install ghostscript)', 'cargo' );
+                    esc_html_e( 'The PHP GD extension is missing on this server — ask your host to turn it on', 'cargo' );
                 }
                 ?></span>
             </span>
@@ -1111,7 +1110,7 @@ class ISXM_Admin {
                 <?php endforeach; ?>
             </select>
         </div>
-        <?php $this->toggle( 'pdf_auto', $s['pdf_auto'], __( 'Shrink automatically', 'cargo' ), __( 'New PDFs in the selected folders are shrunk automatically, including files copied there outside WordPress. Checked every five minutes when WP-Cron runs. Needs Ghostscript', 'cargo' ) ); ?>
+        <?php $this->toggle( 'pdf_auto', $s['pdf_auto'], __( 'Shrink automatically', 'cargo' ), __( 'New PDFs in the selected folders are shrunk automatically, including files copied there outside WordPress. Checked every five minutes when WP-Cron runs', 'cargo' ) ); ?>
         <div class="isxs-field isxs-folder-field isxs-folder-single">
             <label for="isxs-pdf-backup-type"><?php esc_html_e( 'Keep the originals in', 'cargo' ); ?></label>
             <input type="hidden" id="isxs-pdf-backup" value="<?php echo esc_attr( $s['pdf_backup'] ); ?>">
@@ -1131,7 +1130,7 @@ class ISXM_Admin {
         $this->tool_card(
             'compress_pdf',
             __( 'Shrink PDFs', 'cargo' ),
-            __( 'Shrink PDFs in the selected folders with Ghostscript, without a Storage connection. Files that would shrink by less than 10% stay unchanged. Storage uploads follow the Offload settings separately.', 'cargo' ),
+            __( 'Shrink PDFs in the selected folders by scaling down the JPEG images inside them, without a Storage connection. Text stays sharp and searchable. Signed and password-protected files are skipped. Files that would shrink by less than 10% stay unchanged. Storage uploads follow the Offload settings separately.', 'cargo' ),
             __( 'Shrink PDFs', 'cargo' ),
             '',
             false,

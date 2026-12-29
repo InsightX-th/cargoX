@@ -2131,16 +2131,16 @@ msgid "Shrink PDF"
 msgstr "ย่อไฟล์ PDF"
 
 #: includes/class-isxm-admin.php
-msgid "Ghostscript (gs) is not installed on this server — ask your host to install it"
-msgstr "ยังลดขนาด PDF ไม่ได้ กรุณาให้ผู้ดูแลเซิร์ฟเวอร์ติดตั้ง Ghostscript (gs)"
+msgid "The PHP GD extension is missing on this server — ask your host to turn it on"
+msgstr "เซิร์ฟเวอร์นี้ไม่มี PHP GD ให้ host เปิดให้"
 
 #: includes/class-isxm-admin.php
 msgid "File not found"
 msgstr "ไม่พบไฟล์"
 
 #: includes/class-isxm-admin.php
-msgid "Ghostscript could not process this PDF"
-msgstr "Ghostscript ประมวลผล PDF นี้ไม่ได้"
+msgid "This PDF could not be read"
+msgstr "อ่านไฟล์ PDF นี้ไม่ได้"
 
 #: includes/class-isxm-admin.php
 msgid "Could not replace the file — check folder permissions"
@@ -2175,12 +2175,12 @@ msgid "Could not copy the original to the originals folder — the file was not 
 msgstr "คัดลอกต้นฉบับไปโฟลเดอร์เก็บต้นฉบับไม่ได้ จึงไม่ได้ย่อไฟล์นี้"
 
 #: includes/class-isxm-admin.php
-msgid "Ghostscript %s found"
-msgstr "พบ Ghostscript %s"
+msgid "This PDF is too big for the PHP memory limit on this server"
+msgstr "PDF นี้ใหญ่เกิน memory limit ของ PHP บนเซิร์ฟเวอร์"
 
 #: includes/class-isxm-admin.php
-msgid "Ghostscript (gs) was not found on this server. Ask your host to install it (for example: apt install ghostscript)"
-msgstr "ไม่พบ Ghostscript (gs) บนเซิร์ฟเวอร์ ให้ host ติดตั้งให้ (เช่น apt install ghostscript)"
+msgid "Ready — nothing to install on the server"
+msgstr "พร้อมใช้ ไม่ต้องติดตั้งอะไรบนเซิร์ฟเวอร์"
 
 #: includes/class-isxm-admin.php
 msgid "Folders to shrink"
@@ -2215,8 +2215,8 @@ msgid "Saved so far: %s"
 msgstr "ประหยัดไปแล้ว: %s"
 
 #: includes/class-isxm-admin.php
-msgid "Shrink PDFs in the selected folders with Ghostscript, without a Storage connection. Files that would shrink by less than 10% stay unchanged. Storage uploads follow the Offload settings separately."
-msgstr "ลดขนาด PDF ในโฟลเดอร์ที่เลือกด้วย Ghostscript โดยไม่ต้องเชื่อมต่อ Storage ไฟล์ที่ลดขนาดได้น้อยกว่า 10% จะคงเดิม ส่วนการอัปโหลดขึ้น Storage ทำงานแยกตามการตั้งค่า Offload"
+msgid "Shrink PDFs in the selected folders by scaling down the JPEG images inside them, without a Storage connection. Text stays sharp and searchable. Signed and password-protected files are skipped. Files that would shrink by less than 10% stay unchanged. Storage uploads follow the Offload settings separately."
+msgstr "ลดขนาด PDF ในโฟลเดอร์ที่เลือกโดยย่อรูป JPEG ในไฟล์ ไม่ต้องเชื่อมต่อ Storage ตัวหนังสือยังคมและค้นหาได้ ข้ามไฟล์ที่ลงลายเซ็นดิจิทัลหรือล็อกรหัส ไฟล์ที่ลดขนาดได้น้อยกว่า 10% จะคงเดิม ส่วนการอัปโหลดขึ้น Storage ทำงานแยกตามการตั้งค่า Offload"
 
 #: includes/class-isxm-admin.php
 msgid "Not a PDF file."
@@ -2243,8 +2243,8 @@ msgid "Shrink automatically"
 msgstr "ลดขนาด PDF อัตโนมัติ"
 
 #: includes/class-isxm-tools.php
-msgid "New PDFs in the selected folders are shrunk automatically, including files copied there outside WordPress. Checked every five minutes when WP-Cron runs. Needs Ghostscript"
-msgstr "ลดขนาด PDF ใหม่ในโฟลเดอร์ที่เลือกอัตโนมัติ รวมไฟล์ที่คัดลอกเข้ามาจากนอก WordPress ระบบตรวจทุก 5 นาทีเมื่อ WP-Cron ทำงาน และต้องติดตั้ง Ghostscript"
+msgid "New PDFs in the selected folders are shrunk automatically, including files copied there outside WordPress. Checked every five minutes when WP-Cron runs"
+msgstr "ลดขนาด PDF ใหม่ในโฟลเดอร์ที่เลือกอัตโนมัติ รวมไฟล์ที่คัดลอกเข้ามาจากนอก WordPress ระบบตรวจทุก 5 นาทีเมื่อ WP-Cron ทำงาน"
 
 #: includes/class-isxm-tools.php
 msgid "Every five minutes"

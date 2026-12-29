@@ -1970,8 +1970,8 @@
     if ($field.length) folderPicker($field, $(input), action, badge, single, allowUploads, roots);
   });
 
-  // Shrink PDFs cannot start without Ghostscript on the server.
-  if ($(".isxs-gs-status").attr("data-ok") === "0") {
+  // Shrink PDFs cannot start without the PHP GD extension.
+  if ($(".isxs-pdf-status").attr("data-ok") === "0") {
     $('.isxs-tool[data-tool="compress_pdf"] .isxs-tool-run').prop("disabled", true);
   }
 

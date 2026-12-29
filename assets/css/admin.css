@@ -2648,11 +2648,11 @@
 .isxs-pdf-wrap {
   max-width: 50%;
 }
-.isxs-tool-body .isxs-gs-line {
+.isxs-tool-body .isxs-pdf-line {
   margin: 14px 0 20px;
 }
 /* The "not found" text is long: let the badge wrap instead of overflowing. */
-.isxs-gs-status {
+.isxs-pdf-status {
   white-space: normal;
   max-width: 100%;
 }

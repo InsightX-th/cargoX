@@ -365,7 +365,7 @@ class ISXM_File_Manager_Admin {
                 $result = is_wp_error( $file ) ? $file : ( is_file( $file ) ? ISXM_Tools::server_file_status( $fs->normalize( $path ), true ) : new WP_Error( 'isxfm_not_file', __( 'File not found.', 'cargo' ) ) );
                 break;
             case 'compress':
-                // Heavy (Ghostscript), so administrators only — see the guard above.
+                // Heavy, so administrators only — see the guard above.
                 $file = $fs->resolve( $path );
                 if ( is_wp_error( $file ) ) { $result = $file; break; }
                 // Rewrites the file in place: same rules as any other change.

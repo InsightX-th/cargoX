@@ -564,7 +564,7 @@ class ISXM_Tools {
     /** Start the same background job used by the button when a PDF appears on disk. */
     public static function watch_pdf_folders() {
         if ( ! ISXM_Settings::get( 'pdf_auto' ) || ! ISXM_Settings::pdf_folders() ) return false;
-        if ( ISXM_Pdf::ghostscript() === '' && ! apply_filters( 'isxs_pdf_runner', null ) ) return false;
+        if ( ! ISXM_Pdf::available() && ! apply_filters( 'isxs_pdf_runner', null ) ) return false;
         if ( ISXM_Job::running() ) return false;
         $failed = get_option( self::PDF_FAILED, [] );
         $failed = is_array( $failed ) ? $failed : [];
@@ -664,10 +664,12 @@ class ISXM_Tools {
         $result = ISXM_Pdf::compress( $path, $dpi, apply_filters( 'isxs_pdf_runner', null ) );
         if ( is_wp_error( $result ) ) return $result;
 
-        $done              = get_option( self::PDF_DONE, [] );
-        $done              = is_array( $done ) ? $done : [];
-        $done[ $relative ] = [ (int) @filemtime( $path ), $dpi ];
-        update_option( self::PDF_DONE, $done, false );
+        if ( ! $result['partial'] ) { // out of time: the next run does the rest
+            $done              = get_option( self::PDF_DONE, [] );
+            $done              = is_array( $done ) ? $done : [];
+            $done[ $relative ] = [ (int) @filemtime( $path ), $dpi ];
+            update_option( self::PDF_DONE, $done, false );
+        }
 
         if ( $result['replaced'] ) {
             update_option( self::PDF_SAVED, (int) get_option( self::PDF_SAVED, 0 ) + $result['before'] - $result['after'], false );
@@ -686,8 +688,7 @@ class ISXM_Tools {
         $notes    = (array) $notes;
         $relative = ltrim( (string) $relative, '/' );
         if ( ! ISXM_Settings::get( 'pdf_auto' ) || strtolower( substr( $relative, -4 ) ) !== '.pdf' ) return $notes;
-        // Ghostscript only ever sees PDFs from administrators: a crafted PDF
-        // is how its past sandbox escapes were triggered.
+        // Heavy, and it rewrites the file: administrators only.
         if ( ! current_user_can( 'manage_options' ) ) return $notes;
         $backup = (string) ISXM_Settings::get( 'pdf_backup' );
         if ( $backup !== '' && strpos( $relative, $backup ) === 0 ) return $notes;
@@ -696,7 +697,7 @@ class ISXM_Tools {
             if ( strpos( $relative, $folder ) === 0 ) { $inside = true; break; }
         }
         if ( ! $inside ) return $notes;
-        if ( ISXM_Pdf::ghostscript() === '' && ! apply_filters( 'isxs_pdf_runner', null ) ) return $notes;
+        if ( ! ISXM_Pdf::available() && ! apply_filters( 'isxs_pdf_runner', null ) ) return $notes;
 
         $result = self::shrink_pdf_local( $relative );
         if ( is_wp_error( $result ) ) {
@@ -2618,8 +2619,8 @@ class ISXM_Tools {
             return true;
         }
         if ( $tool === 'compress_pdf' ) {
-            if ( ISXM_Pdf::ghostscript() === '' && ! apply_filters( 'isxs_pdf_runner', null ) ) {
-                return new WP_Error( 'isxs_no_ghostscript', __( 'Ghostscript (gs) is not installed on this server — ask your host to install it', 'cargo' ) );
+            if ( ! ISXM_Pdf::available() && ! apply_filters( 'isxs_pdf_runner', null ) ) {
+                return new WP_Error( 'isxs_no_gd', __( 'The PHP GD extension is missing on this server — ask your host to turn it on', 'cargo' ) );
             }
             if ( ! ISXM_Settings::pdf_folders() ) {
                 return new WP_Error( 'isxs_no_pdf_folders', __( 'Choose at least one folder first', 'cargo' ) );

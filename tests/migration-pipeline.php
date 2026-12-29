@@ -744,31 +744,29 @@ file_put_contents( $pdf_dir . 'small.pdf', '%PDF-' . str_repeat( 'y', 95 ) );   
 file_put_contents( $pdf_dir . 'broken.pdf', '%PDF-' . str_repeat( 'z', 195 ) );    // runner fails on it
 file_put_contents( $pdf_dir . 'notes.txt', 'not a pdf' );
 $commands = [];
-// Fake Ghostscript: reads -sOutputFile, writes a shrunk copy (or fails / barely shrinks).
+// Stands in for the engine: writes a shrunk copy (or fails / barely shrinks).
 $GLOBALS['isxm_t']['filters']['isxs_pdf_runner'] = function () use ( &$commands ) {
-    return function ( $cmd ) use ( &$commands ) {
-        $commands[] = $cmd;
-        preg_match( "#-sOutputFile='([^']+)' '([^']+)'#", $cmd, $m );
-        if ( strpos( $m[2], 'broken' ) !== false ) return 1;
-        $in = (int) filesize( $m[2] );
-        file_put_contents( $m[1], '%PDF-' . str_repeat( 's', (int) ( $in * ( strpos( $m[2], 'small' ) !== false ? 0.95 : 0.4 ) ) - 5 ) );
-        return 0;
+    return function ( $in, $out, $dpi ) use ( &$commands ) {
+        $commands[] = [ $in, $dpi ];
+        if ( strpos( $in, 'broken' ) !== false ) return false;
+        file_put_contents( $out, '%PDF-' . str_repeat( 's', (int) ( filesize( $in ) * ( strpos( $in, 'small' ) !== false ? 0.95 : 0.4 ) ) - 5 ) );
+        return true;
     };
 };
 $set( [ 'offload_server_folders' => 'download/PDF Spec/', 'pdf_folders' => '', 'pdf_dpi' => 150, 'pdf_backup' => '' ] );
 update_option( ISXM_Tools::SERVER_MANIFEST, [ 'download/PDF Spec/big one.pdf' => 123 ] );
 t( 'Without its own pick it goes through the Offload card\'s folders', ISXM_Settings::pdf_folders() === [ 'download/PDF Spec/' ] );
 t( 'Only PDFs are counted', ISXM_Tools::tool_total( 'compress_pdf' ) === 3 && ! in_array( 'download/PDF Spec/notes.txt', ISXM_Tools::pdf_pending_files(), true ) );
-t( 'A run can start (a runner stands in for Ghostscript)', ISXM_Tools::precheck_tool( 'compress_pdf' ) === true || ! is_wp_error( ISXM_Tools::precheck_tool( 'compress_pdf' ) ) || ISXM_Tools::precheck_tool( 'compress_pdf' )->get_error_code() !== 'isxs_no_ghostscript' );
+t( 'A run can start', ISXM_Tools::precheck_tool( 'compress_pdf' ) === true );
 $batch = new ReflectionMethod( 'ISXM_Tools', 'batch_compress_pdf' );
 if ( PHP_VERSION_ID < 80100 ) $batch->setAccessible( true );
 $r = $batch->invoke( new ISXM_Tools(), '' );
-t( 'The command asks for /ebook and quotes paths with spaces', strpos( $commands[0], '-dPDFSETTINGS=/ebook' ) !== false && strpos( $commands[0], "'" . $pdf_dir . "big one.pdf'" ) !== false, $commands[0] ?? '' );
+t( 'The engine gets the full path, spaces included, and the chosen dpi', $commands[0] === [ $pdf_dir . 'big one.pdf', 150 ], json_encode( $commands[0] ?? '' ) );
 t( 'A PDF that shrinks is replaced under the same name', filesize( $pdf_dir . 'big one.pdf' ) === 400 );
 t( 'Shrinking does not call Storage', $pdf_puts() === [], json_encode( $pdf_puts() ) );
 t( 'The manifest stays stale for a separate Offload run', ISXM_Tools::server_manifest()['download/PDF Spec/big one.pdf'] === 123 && in_array( 'download/PDF Spec/big one.pdf', ISXM_Tools::server_pending_files( 'download/PDF Spec/' ), true ) );
 t( 'A PDF that shrinks by under 10% is left as it is', filesize( $pdf_dir . 'small.pdf' ) === 100 );
-t( 'Ghostscript failing: the file is untouched and the error is reported', filesize( $pdf_dir . 'broken.pdf' ) === 200 && count( $r['errors'] ) === 1 && strpos( $r['errors'][0], 'broken.pdf' ) !== false, json_encode( $r ) );
+t( 'An unreadable PDF: the file is untouched and the error is reported', filesize( $pdf_dir . 'broken.pdf' ) === 200 && count( $r['errors'] ) === 1 && strpos( $r['errors'][0], 'broken.pdf' ) !== false, json_encode( $r ) );
 t( 'No temporary files are left behind', glob( $pdf_dir . '.isxs-*' ) === [] );
 t( 'Bytes saved are counted', (int) get_option( ISXM_Tools::PDF_SAVED ) === 600 );
 t( 'A second run has only the failed file left', ISXM_Tools::pdf_pending_files() === [ 'download/PDF Spec/broken.pdf' ] );
@@ -847,11 +845,11 @@ $set( [ 'pdf_backup' => '' ] );
 file_put_contents( $pdf_dir . 'broken2.pdf', '%PDF-' . str_repeat( 'z', 195 ) );
 $notes = $write( 'download/PDF Spec/broken2.pdf' );
 $puts = 0; foreach ( file( $fake_log ) as $line ) { if ( json_decode( $line, true )['method'] === 'PUT' ) $puts++; }
-t( 'Ghostscript failing: the file still goes up as it is, and the toast says why', $puts === 1 && filesize( $pdf_dir . 'broken2.pdf' ) === 200 && strpos( implode( ' ', $notes ), 'not shrunk:' ) !== false, json_encode( $notes ) );
+t( 'An unreadable PDF: the file still goes up as it is, and the toast says why', $puts === 1 && filesize( $pdf_dir . 'broken2.pdf' ) === 200 && strpos( implode( ' ', $notes ), 'not shrunk:' ) !== false, json_encode( $notes ) );
 $set( [ 'pdf_auto' => false ] );
 
 unset( $GLOBALS['isxm_t']['filters']['isxs_pdf_runner'] );
-t( 'No Ghostscript: a run cannot start, and says to ask the host', ISXM_Pdf::ghostscript() !== '' || ( is_wp_error( ISXM_Tools::precheck_tool( 'compress_pdf' ) ) && ISXM_Tools::precheck_tool( 'compress_pdf' )->get_error_code() === 'isxs_no_ghostscript' ) );
+t( 'Without GD a run cannot start, and says to ask the host', ISXM_Pdf::available() || ( is_wp_error( ISXM_Tools::precheck_tool( 'compress_pdf' ) ) && ISXM_Tools::precheck_tool( 'compress_pdf' )->get_error_code() === 'isxs_no_gd' ) );
 foreach ( glob( $pdf_dir . '*' ) as $f ) @unlink( $f ); @rmdir( $pdf_dir );
 exec( 'rm -rf ' . escapeshellarg( ABSPATH . 'pdf-originals' ) );
 delete_option( ISXM_Tools::SERVER_MANIFEST ); delete_option( ISXM_Tools::PDF_DONE ); delete_option( ISXM_Tools::PDF_SAVED );
@@ -929,12 +927,11 @@ file_put_contents( ABSPATH . 'wp-content/updraft/backup-db.gz', 'db' );
 $GLOBALS['isxm_t']['not_admin'] = true;
 t( 'Not an administrator: a file outside the chosen folders does not go up…', ISXM_Tools::offload_server_file( [], 'download/Other/x.pdf' ) === [] && $sec_puts() === 0 );
 t( '…and the Offload card is not changed', ISXM_Settings::server_folders() === [ 'download/Chosen/' ] );
-$GLOBALS['isxm_t']['filters']['isxs_pdf_runner'] = function () { return function () { return 0; }; };
+$GLOBALS['isxm_t']['filters']['isxs_pdf_runner'] = function () { return function () { return true; }; };
 t( 'Not an administrator: PDFs are not shrunk automatically', ISXM_Tools::auto_compress_pdf( [], 'download/Chosen/c.pdf' ) === [] && filesize( ABSPATH . 'download/Chosen/c.pdf' ) === 1000 );
 t( '…but a file inside a chosen folder still goes up', count( ISXM_Tools::offload_server_file( [], 'download/Chosen/c.pdf' ) ) === 1 && $sec_puts() === 1 );
 unset( $GLOBALS['isxm_t']['not_admin'], $GLOBALS['isxm_t']['filters']['isxs_pdf_runner'] );
 t( 'Administrator: a backup folder is never added (and its files do not go up)', ISXM_Tools::offload_server_file( [], 'wp-content/updraft/backup-db.gz' ) === [] && ISXM_Settings::server_folders() === [ 'download/Chosen/' ] && $sec_puts() === 1 );
-t( 'Ghostscript is stopped after a time limit when `timeout` exists', strpos( ISXM_Pdf::command( 'gs', 'in.pdf', 'out.pdf', 150, '/usr/bin/timeout' ), "'/usr/bin/timeout' -k 5 60 'gs'" ) === 0 && strpos( ISXM_Pdf::command( 'gs', 'in.pdf', 'out.pdf', 150, '' ), "'gs'" ) === 0 );
 foreach ( [ 'download/Chosen/c.pdf', 'download/Other/x.pdf', 'wp-content/updraft/backup-db.gz' ] as $f ) @unlink( ABSPATH . $f );
 @rmdir( ABSPATH . 'download/Chosen' ); @rmdir( ABSPATH . 'download/Other' ); @rmdir( ABSPATH . 'wp-content/updraft' );
 $set( [ 'pdf_auto' => false, 'pdf_folders' => '' ] );
